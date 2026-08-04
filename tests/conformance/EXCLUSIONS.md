@@ -1,9 +1,12 @@
 # Conformance subset — what's excluded, and why
 
-`subset.json` is 86 of the corpus's 145 tests (29 from `test-index.json` +
-57 from `mathtests-index.json`, out of that file's 116). This document
-records what was left out and the reasoning, per the M3 gate in
-`~/.claude/plans/shimmering-tinkering-puzzle.md`.
+`subset.json` has 88 entries: 86 drawn from the corpus's 145 index-listed
+tests (29 from `test-index.json` + 57 of `mathtests-index.json`'s 116),
+PLUS the 2 `UserInteractions/*` tests that have no entry in either index
+file at all (see that section below for how those 2 are resolved/driven —
+they're not part of the 145 the two index files enumerate). This document
+records what was left out of the index-listed 145 and the reasoning, per
+the M3/M4 gates in `~/.claude/plans/shimmering-tinkering-puzzle.md`.
 
 ## What's included
 
@@ -52,31 +55,57 @@ exist to catch a *systemic* interpreter-wiring bug (e.g. a bad
 plan's M3 cross-check) that would show up identically across every math
 test; running all 116 would not find anything the first ~50 wouldn't.
 
-### `UserInteractions/` (eventOnSelect, eventOnHover — 2 tests)
+### `UserInteractions/` (eventOnSelect, eventOnHover — 2 tests) — IMPLEMENTED at M4
 
 Not in `test-index.json` at all (confirmed: the corpus's own index omits
-`UserInteractions/`), so `loadTestAssets()` never sees them regardless of
-`subset.json`'s contents — they are excluded structurally, not by choice of
-name list. These tests model live user-gesture-driven selection/hover
-(`event/onSelect`, `event/onHover` graph nodes), which the corpus's own
-`judgeTest` oracle protocol assumes get driven externally rather than by
-`entryPoints`-only replay; the reference viewer and the monorepo's
-`run-interp`/`run-compiled` runners don't exercise them either (same
-reason — there's no "click" to synthesize from a static test-Json file).
+`UserInteractions/`), so `loadTestAssets()` never sees them — they remain
+structurally absent from the two index files, not merely unlisted in
+`subset.json`. These tests model live user-gesture-driven selection/hover
+(`event/onSelect`, `event/onHoverIn`/`event/onHoverOut` graph nodes); the
+reference viewer and the monorepo's `run-interp`/`run-compiled` runners
+don't exercise them either (no "click" to synthesize from a static test-Json
+file, unless something goes looking for one — see below).
 
-`ThreeInteractivityHost.select()` (see `packages/adapter/src/host.ts`,
-exercised today by `apps/demo/src/conformance.ts`'s
-`smokeTrafficLight()` / `demo-smoke.mjs`) already proves the programmatic
-selection path works end-to-end (real `GLTFLoader.parse` → host →
-`ThreeSceneAdapter` → material-color pointer write). **M4 stretch**: read
-each `UserInteractions/*/test-Json/*.json`'s oracle `entryPoints` /
-`event/onSelect` `nodeIndex` configuration (same field
-`apps/demo/src/conformance.ts`'s `findOnSelectTargets` already parses for
-`smokeTrafficLight`), drive it via `host.select(nodeIndex, hitPoint)` /
-an equivalent `host.hover(...)` call before `judgeTest`'s `advance()` loop
-runs, and fold the two tests into `subset.json` once that driver exists.
-Not attempted in M3 — `judgeTest`'s `EngineLike` protocol has no hook for
-"synthesize a user gesture," so wiring this in requires either forking
-`judgeTest` locally or pre-driving selection before `makeEngine()`'s
-`engine.start()`, both of which are real design decisions deferred to M4
-rather than something to rush into this milestone.
+**M4 stretch, implemented**: the corpus ships its own answer for how an
+automated runner should handle these — see
+`external/glTF-Test-Assets-Interactivity/Tests/Interactivity/UserInteractions/README.md`'s
+"How to run these automatically" section, which documents a
+`requiredInteractions` array on each test-Json oracle
+(`{ type: "select" | "hover", expectation: "mustFire" | "mustNotFire",
+targetNodeId }`) specifically for this, plus a suggested flow: run
+`event/onStart`, synthesize every `mustFire` gesture early in the ~20s
+interaction window, leave `mustNotFire` targets untouched, tick to the
+deadline, then read the same success-variable protocol every other test
+uses. This repo's implementation follows that flow almost verbatim:
+
+- `tests/conformance/assets.ts`'s `loadUserInteractionAssets`/
+  `isUserInteractionTestName` resolve the 2 tests by their known, fixed
+  on-disk layout (no index file involved) rather than
+  `loadTestAssets`/`loadTestAssetsByName`'s index-driven lookup.
+- `apps/demo/src/conformance.ts`'s `judgeInteractionTest` is a **local fork**
+  of `protocol.ts`'s `judgeTest` (not an edit to the vendored file itself —
+  that would break its verbatim-upstream provenance guarantee, see that
+  file's own header) with exactly one insertion point: right after
+  `engine.start()`, every `mustFire` `requiredInteractions` entry gets
+  synthesized via the real `ThreeInteractivityHost` (`host.select(...)` for
+  `"select"`, `host.hover(nodeId)` immediately followed by `host.hover(-1)`
+  for `"hover"` — an in-then-out pair, since `eventOnHover`'s oracle needs
+  both `event/onHoverIn` AND `event/onHoverOut` to fire). Everything else —
+  duration computation, the `advance()` loop, the subTest pass/fail check —
+  is an unmodified copy of `judgeTest`'s own body.
+- `runInteractionTest(glbB64, testJsonString)` is `runTest`'s sibling,
+  exposed on `window.__conformance` alongside it, driving
+  `judgeInteractionTest` instead of `judgeTest`.
+- `tests/conformance/run.mjs` resolves `subset.json` entries through
+  `isUserInteractionTestName` and calls `window.__conformance.runInteractionTest`
+  for the 2 UserInteractions names, `.runTest` for everything else.
+
+Both tests are now IN `subset.json` (88 total: the previous 86 + these 2)
+and pass — see `reports/conformance-three.json` (regenerate via
+`pnpm conformance`) for the current run. `ThreeInteractivityHost.select()`/
+`.hover()` (see `packages/adapter/src/host.ts`, also exercised by
+`apps/demo/src/conformance.ts`'s `smokeTrafficLight()`/`demo-smoke.mjs`)
+already proved the programmatic selection path works end-to-end before this
+milestone; this closes the loop by proving it against the corpus's own
+purpose-built oracle for exactly this scenario, not just an ad hoc smoke
+check.

@@ -17,7 +17,9 @@
     "demo": "pnpm --filter @gltfi/demo run dev",
     "demo:build": "pnpm --filter @gltfi/demo run build",
     "demo:smoke": "node scripts/demo-smoke.mjs",
-    "conformance": "node tests/conformance/run.mjs"
+    "conformance": "node tests/conformance/run.mjs",
+    "perf:flocking": "node scripts/perf-flocking.mjs",
+    "pointer:sweep": "node scripts/pointer-sweep.mjs"
   },
   "devDependencies": {
     "@gltfi/kernel": "0.0.1",

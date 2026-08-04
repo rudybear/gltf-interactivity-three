@@ -4,6 +4,7 @@ export {
   IndexTables,
   buildIndexTables,
   type NodeState,
+  type SpotConeAngles,
   type GLTFAssociation,
   type GLTFParserLike
 } from "./tables.js";

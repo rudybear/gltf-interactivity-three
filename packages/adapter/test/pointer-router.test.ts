@@ -241,13 +241,35 @@ describe("pointer-router: unknown pointers", () => {
     const diagnostics = new DiagnosticsRecorder();
     const tables = new IndexTables();
 
-    applyPointer(tables, "/materials/3/pbrMetallicRoughness/metallicFactor", 0.5, diagnostics);
-    applyPointer(tables, "/materials/9/pbrMetallicRoughness/metallicFactor", 0.9, diagnostics);
+    // KHR_materials_iridescence is deliberately NOT routed (see
+    // pointer-router.ts's "M4 nice-to-have families begin here" comment and
+    // INTEGRATION-NOTES.md's "unmapped by design" note) — a genuine
+    // still-unhandled family, unlike metallicFactor/roughnessFactor/etc.
+    // which M4 added rows for.
+    applyPointer(tables, "/materials/3/extensions/KHR_materials_iridescence/iridescenceFactor", 0.5, diagnostics);
+    applyPointer(tables, "/materials/9/extensions/KHR_materials_iridescence/iridescenceFactor", 0.9, diagnostics);
     applyPointer(tables, "/nodes/1/mesh", 2, diagnostics);
 
     const { unknownPointers } = diagnostics.snapshot();
-    const metallic = unknownPointers.find((entry) => entry.family === "/materials/*/pbrMetallicRoughness/metallicFactor");
-    expect(metallic?.count).toBe(2); // two different material indices, one family bucket
+    const iridescence = unknownPointers.find(
+      (entry) => entry.family === "/materials/*/extensions/KHR_materials_iridescence/iridescenceFactor"
+    );
+    expect(iridescence?.count).toBe(2); // two different material indices, one family bucket
     expect(unknownPointers.find((entry) => entry.family === "/nodes/*/mesh")).toBeTruthy();
+  });
+
+  it("still reports /materials/*/pbrMetallicRoughness/metallicFactor as unknown when the material index has no tracked materials (M4: route exists, but nothing to apply it to)", () => {
+    // This is a "no materials for material index" diagnostic NOTE (a
+    // different diagnostics channel — see diagnostics.ts), not an
+    // unknown-pointer entry, precisely BECAUSE the family is now routed —
+    // asserting that distinction here doubles as regression coverage that
+    // the M4 metallicFactor row (see pointer-router.ts) is actually wired
+    // into ROUTER_TABLE rather than silently falling through.
+    const diagnostics = new DiagnosticsRecorder();
+    const tables = new IndexTables();
+    applyPointer(tables, "/materials/3/pbrMetallicRoughness/metallicFactor", 0.5, diagnostics);
+    const { unknownPointers, notes } = diagnostics.snapshot();
+    expect(unknownPointers.find((entry) => entry.family === "/materials/*/pbrMetallicRoughness/metallicFactor")).toBeUndefined();
+    expect(notes.some((note) => note.includes("no materials for material index 3"))).toBe(true);
   });
 });

@@ -1,4 +1,6 @@
 [
+  "UserInteractions/eventOnSelect",
+  "UserInteractions/eventOnHover",
   "Extras/Loop_in_Loop_Tests",
   "Extras/Matrix_Updates",
   "animation/start",

@@ -19,7 +19,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import puppeteer from "puppeteer-core";
-import { loadTestAssetsByName } from "./assets.ts";
+import { isUserInteractionTestName, loadTestAssetsByName, loadUserInteractionAssets } from "./assets.ts";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -106,7 +106,23 @@ async function main() {
 
   console.log(`conformance: subset size ${subsetNames.length}, ${expectedFailures.length} expected-failure(s)`);
 
-  const assets = loadTestAssetsByName(subsetNames);
+  // M4: UserInteractions/eventOnSelect + eventOnHover have no entry in
+  // test-index.json/mathtests-index.json at all (see assets.ts's
+  // isUserInteractionTestName/loadUserInteractionAssets doc comments), so
+  // they're resolved separately and driven through
+  // window.__conformance.runInteractionTest instead of .runTest below —
+  // everything else in subset.json still goes through the regular
+  // index-driven loadTestAssetsByName + runTest path unchanged.
+  const regularNames = subsetNames.filter((name) => !isUserInteractionTestName(name));
+  const userInteractionNames = subsetNames.filter((name) => isUserInteractionTestName(name));
+  const assetsByName = new Map([...loadTestAssetsByName(regularNames), ...loadUserInteractionAssets()].map((a) => [a.name, a]));
+  const assets = subsetNames.map((name) => assetsByName.get(name)).filter(Boolean);
+  if (assets.length !== subsetNames.length) {
+    throw new Error(`subset.json name resolved to no asset: expected ${subsetNames.length}, resolved ${assets.length}`);
+  }
+  if (userInteractionNames.length > 0) {
+    console.log(`conformance: ${userInteractionNames.length} UserInteractions test(s) will be driven via runInteractionTest: ${userInteractionNames.join(", ")}`);
+  }
 
   const distDir = join(demoDir, "dist");
   if (forceBuild || !existsSync(distDir)) {
@@ -157,9 +173,11 @@ async function main() {
         const glbB64 = glbBuffer.toString("base64");
         const testJsonString = readFileSync(asset.testPath, "utf8");
 
+        const runner = isUserInteractionTestName(asset.name) ? "runInteractionTest" : "runTest";
         const result = await withTimeout(
           page.evaluate(
-            (glbB64Arg, testJsonStringArg) => window.__conformance.runTest(glbB64Arg, testJsonStringArg),
+            (runnerArg, glbB64Arg, testJsonStringArg) => window.__conformance[runnerArg](glbB64Arg, testJsonStringArg),
+            runner,
             glbB64,
             testJsonString
           ),

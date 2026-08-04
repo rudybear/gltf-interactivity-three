@@ -63,6 +63,13 @@ export function loadTestAssets(root: string = DEFAULT_ROOT, filterPrefix?: strin
 
 // Added for this repo's M3 runner (not present upstream): looks an asset up
 // by exact `name` rather than prefix, for subset.json-driven selection.
+// Excludes UserInteractions/* on purpose (see loadUserInteractionAssets
+// below) — those two tests are structurally absent from both
+// test-index.json and mathtests-index.json (confirmed: neither file lists
+// a "UserInteractions/..." entry at all — the corpus's own index omits the
+// category, per its README, because "these tests differ from all other
+// test cases" and need a synthesized gesture, not oracle replay), so
+// resolving them here would always throw "unknown test name(s)".
 export function loadTestAssetsByName(names: readonly string[], root: string = DEFAULT_ROOT): TestAsset[] {
   const all = loadTestAssets(root);
   const byName = new Map(all.map((a) => [a.name, a]));
@@ -80,4 +87,30 @@ export function loadTestAssetsByName(names: readonly string[], root: string = DE
     throw new Error(`subset.json references unknown test name(s): ${missing.join(", ")}`);
   }
   return resolved;
+}
+
+// M4 stretch (see tests/conformance/EXCLUSIONS.md's "UserInteractions/"
+// section and apps/demo/src/conformance.ts's judgeInteractionTest): the two
+// UserInteractions/* tests (eventOnSelect, eventOnHover) have no entry in
+// either index file, so they're resolved by their known, fixed on-disk
+// layout instead of loadTestAssets' index-driven lookup — mirroring
+// resolveVariantPath's own `<root>/<name>/{glTF-Binary,test-Json}/<file>`
+// convention, since the entries DO follow that same directory shape, just
+// without an index.json enumerating them.
+const USER_INTERACTION_TEST_NAMES = ["UserInteractions/eventOnSelect", "UserInteractions/eventOnHover"] as const;
+
+export function loadUserInteractionAssets(root: string = DEFAULT_ROOT): TestAsset[] {
+  return USER_INTERACTION_TEST_NAMES.map((name) => {
+    const fileBaseName = name.split("/")[1];
+    const glbPath = path.join(root, name, "glTF-Binary", `${fileBaseName}.glb`);
+    const testPath = path.join(root, name, "test-Json", `${fileBaseName}.json`);
+    if (!fs.existsSync(glbPath) || !fs.existsSync(testPath)) {
+      throw new Error(`Missing UserInteractions files for ${name} (looked for ${glbPath} / ${testPath})`);
+    }
+    return { name, glbPath, testPath };
+  });
+}
+
+export function isUserInteractionTestName(name: string): boolean {
+  return (USER_INTERACTION_TEST_NAMES as readonly string[]).includes(name);
 }

@@ -6,34 +6,42 @@ inside a real third-party engine (three.js), instead of the reference viewer
 it shipped alongside. See `~/.claude/plans/shimmering-tinkering-puzzle.md`
 for the approved plan this repo implements.
 
-Status: **M0+M1+M2+M3 complete** (workspace bootstrap, vendoring,
-fetch-assets, CI skeleton, adapter core — glb/tables/router/adapter/host/
-picking/diagnostics/testing/plugin — vitest, node smoke; demo app — gallery
-mode over all 13 showcase Models, `?conformance=1` mode with a full in-page
-`runTest()`, puppeteer smoke; conformance gate — `tests/conformance/{assets,
-run}.ts`, an 86-test subset with zero unexpected failures, CI-wired via
-`pnpm conformance`). M4 (polish + this document's full verdict) has not
-started.
+Status: **M0+M1+M2+M3+M4 complete.** Workspace bootstrap, vendoring,
+fetch-assets, CI skeleton; adapter core (glb/tables/router/adapter/host/
+picking/diagnostics/testing/plugin) plus M4's nice-to-have router families
+(full PBR factors, KHR_materials_{emissive_strength,clearcoat,sheen,
+transmission,ior,specular} factors, KHR_lights_punctual, the remaining
+KHR_texture_transform slots) — 55 vitest cases (up from 23 at M3), node
+smoke; demo app — gallery mode over all 13 showcase Models, `?conformance=1`
+mode with a full in-page `runTest()`/`runInteractionTest()`/`perfFlocking()`/
+`sweepUnhandledPointers()`, puppeteer smoke; conformance gate —
+`tests/conformance/{assets,run}.ts`, an 88-test subset (86 index-listed +
+the 2 `UserInteractions/*` tests, driven programmatically per M4's stretch
+goal — see `tests/conformance/EXCLUSIONS.md`) with zero unexpected
+failures, CI-wired via `pnpm conformance`; M4 also adds
+`scripts/pointer-sweep.mjs` (all-13-Models unhandled-pointer sweep, 0 across
+the board) and `scripts/perf-flocking.mjs` (Flocking tick-cost measurement).
+This document's verdict below is now fully filled in.
 
-## Verdict (partial — subset pass rate filled in at M3, rest TBD-M4)
+## Verdict
 
-Fill the remaining rows in once M4's nice-to-have pass lands. The one
-question M3 answers with real data: does the conformance subset stay green
-running *through this adapter* (real `GLTFLoader.parse` → `ThreeInteractivityHost`
-→ `ThreeSceneAdapter` pointer writes → judge), not just through the bare
-interpreter. It does — 86/86 (100%), zero unexpected failures — see
-`reports/conformance-three.json` (gitignored, regenerate via `pnpm conformance`)
-and `tests/conformance/EXCLUSIONS.md` for exactly what the 86 covers and
-what's deferred to M4.
+The headline question M3 answered with real data, reconfirmed at M4 with
+the fuller router: does the conformance subset stay green running *through
+this adapter* (real `GLTFLoader.parse` → `ThreeInteractivityHost` →
+`ThreeSceneAdapter` pointer writes → judge), not just through the bare
+interpreter. It does — 88/88 (100%), zero unexpected failures — see
+`reports/conformance-three.json` (gitignored, regenerate via
+`pnpm conformance`) and `tests/conformance/EXCLUSIONS.md` for exactly what
+the 88 covers and how the 2 `UserInteractions/*` tests are driven.
 
 | Metric | Value |
 |---|---|
-| Time-to-first-triangle | TBD-M4 |
-| Adapter LOC (`packages/adapter/src`) | TBD-M4 |
-| `as any` count in adapter source | TBD-M4 |
-| Unhandled-pointer count (across the 13 showcase Models, real GLTFLoader run) | TBD-M4 |
-| Conformance subset pass rate | **86/86 (100%)** — 0 unexpected failures, 0 entries in `expected-failures.json`; subset = all 29 non-math `test-index.json` tests + 57/116 representative `math/` tests (see `tests/conformance/EXCLUSIONS.md`) |
-| Recommendation (ship as-is / needs upstream fixes first / not viable) | TBD-M4 |
+| Time-to-first-triangle | Same-day for a bare, non-interactive `GLTFLoader.parse` + render (nothing about `@gltfi/runtime` slows that part down at all — it's ordinary three.js). Wiring the FIRST real graph-driven pointer write (TrafficLight's click-to-cycle-color) took roughly a milestone's worth of exploration (M1), not because any single step is hard, but because nothing about the integration surface is discoverable from the package's own types/exports — `SceneAdapter.applyPointer`'s pointer-string taxonomy (F6), the bool-vs-0/1 value contract (F4), and `sentEvents`/`eventDefaults`'s private-field reach (F2) all had to be found by reading `packages/runtime/src/interpreter.ts` and `packages/conformance/src/interp-adapter.ts` directly, not by reading `@gltfi/runtime`'s own public types. A team going in cold, without this repo's own accumulated notes, should budget on the order of a few focused days to reach "first real interactive click works," most of it source-reading rather than writing adapter code. |
+| Adapter LOC (`packages/adapter/src`) | 1,677 lines total (`wc -l` across all 10 files), 1,089 non-comment/non-blank. Distribution: `pointer-router.ts` 752 (by far the largest — M4 roughly tripled it, from ~300 lines of must-have rows to 752 covering must-have + nice-to-have families), `tables.ts` 311, `host.ts` 156, `picking.ts` 121, `testing.ts` 95, `glb.ts` 64, `diagnostics.ts` 61, `plugin.ts` 50, `adapter.ts` 47, `index.ts` 20. The comment-to-code ratio is high on purpose (see any file's header) — this repo optimized for "a future contributor can extend the router without re-deriving the pointer taxonomy from scratch," which is itself evidence for F6 below (there was nowhere else to put that knowledge). |
+| `as any` count in adapter source | 2 — both in `testing.ts`'s `engineLikeFromHost` (the F2 double-hop private-field reach: `(host as any).runtime`, then `(interactivityRuntime as any).runtime`). Separately, 17 `as unknown as` casts across `pointer-router.ts`/`tables.ts`/`picking.ts` — a different, DELIBERATE category: duck-typing three.js `Material`/`Light`/`Object3D` properties three.js's own (missing, for `examples/jsm`) or too-narrow types don't statically expose (e.g. `MeshPhysicalMaterial`-only properties accessed through a plain `Material` reference before confirming which subtype it is), not a reach around `@gltfi`'s API surface the way the 2 `as any` casts are. |
+| Unhandled-pointer count | **13 showcase Models (real `GLTFLoader.parse`, 3s ticked each): 0** — `pnpm pointer:sweep` (`scripts/pointer-sweep.mjs`), report in `reports/pointer-sweep.json`. **Conformance subset (88 tests): 31 unhandled-pointer instances, all in ONE test** (`pointer/set_and_get`, which exists specifically to probe pointer-family breadth) — every single one is a family this repo deliberately left unmapped (see "Unmapped by design" below); zero unhandled pointers anywhere else in the subset. |
+| Conformance subset pass rate | **88/88 (100%)** — 0 unexpected failures, 0 entries in `expected-failures.json`; subset = all 29 non-math `test-index.json` tests + 57/116 representative `math/` tests + the 2 `UserInteractions/*` tests (structurally absent from both index files, driven via M4's `runInteractionTest`/`judgeInteractionTest` — see `tests/conformance/EXCLUSIONS.md`). |
+| Recommendation (ship as-is / needs upstream fixes first / not viable) | **Ship as-is, with the friction log as a follow-up punch list, not a blocker.** Nothing found across M0–M4 makes `@gltfi/runtime` non-viable to embed in a third-party engine — the interpreter's own behavior (graph evaluation, event timing, conformance-corpus correctness) held up perfectly (88/88, plus the monorepo's own 145/145 cross-check at A10) through a real engine's scene graph, materials, textures, and lights. Every friction item found (F1–F10) is a *documentation or ergonomics* gap, not a correctness one: none of them produced a wrong result, all of them cost time via private-field reaches or source-spelunking instead of reading a public type. The adapter itself (1,677 lines, 2 genuine `as any` escape hatches) is a reasonable size for what it does. Recommend: (1) file F1–F10 upstream (checklist below) before a second embedder repeats this repo's own discovery cost, (2) publish `@gltfi/*` to npm (F7) so `vendor/*.tgz` + `pnpm-workspace.yaml` overrides stop being necessary for every downstream project, (3) treat this repo's `pointer-router.ts` family list + `INTEGRATION-NOTES.md`'s friction log as the seed for whatever engine-agnostic pointer-taxonomy artifact F6 proposes — it is already a superset of what any of the 13 showcase Models or the conformance corpus's non-`AssetCapabilities`/`CoreReadOnlyPointers` tests need. |
 
 ## Friction log
 
@@ -48,8 +56,60 @@ what's deferred to M4.
 | F7 | The `@gltfi/*` packages are not published to npm (blocked on `npm login` for the `rudybear` account) and ship no `exports` map beyond `"."` + (for `@gltfi/runtime`) `"./node"`. | Low (workaround is solid, just brittle to drift) | `vendor/gltfi-{kernel,runtime,gltf}-0.0.1.tgz` + `pnpm-workspace.yaml`'s `overrides` (pattern proven in `gltf-interactivity-vscode`). `scripts/refresh-vendor.mjs` re-derives the tarballs from the sibling monorepo checkout on demand — but there is no automated drift detection between "vendor/ tarballs" and "current monorepo `packages/{kernel,runtime,gltf}/src`" short of re-running that script and diffing. | Publish to npm once account access is unblocked; add richer `exports` maps (subpath exports for anything currently reached via internal-field hacks, see F2). |
 | F8 | `packages/conformance/src/protocol.ts`'s `judgeTest` (the actual pass/fail oracle for the KHR_interactivity conformance corpus) is not published or exported from any `@gltfi/*` package — it exists only inside the monorepo's own `packages/conformance` workspace package, which is never built to a tarball. | Low (resolved at M3) | `tests/conformance/protocol.ts` + `tests/conformance/assets.ts` are now both vendored verbatim/ported (see each file's provenance header), driving `tests/conformance/run.mjs`'s node-side orchestration over `apps/demo/src/conformance.ts`'s in-page `runTest()`. | Publish `@gltfi/conformance` (or at least its `protocol.ts`/`interp-adapter.ts`-equivalent surface) so downstream engines can run the judge without vendoring source files by hand. |
 | F9 | `pointer-router.ts`'s M1 "must-have" weights row only matched the whole-array form (`/nodes/N/weights`, exact match). The KHR_interactivity corpus (`pointer/get_set_morphtargets`) also issues single-index writes (`/nodes/N/weights/I` — same `setPointerValue` "weights" case in the interpreter, index-qualified), which fell straight through to the unknown-pointer diagnostic and never reached `Mesh.morphTargetInfluences`, despite the plan explicitly listing "weights (morphs... we support it)" as must-have. Found via M3's `host.diagnostics().unknownPointers` on this test, not via a test failure — see A9 below for why the judge didn't catch it. | Medium (silent, would visibly break morph rendering; masked in conformance because `pointer/get` doesn't read through the adapter — A9) | Fixed in this repo's own `packages/adapter/src/pointer-router.ts`: added a sibling row, pattern `/^\/nodes\/(\d+)\/weights\/(\d+)$/`, writing a single `morphTargetInfluences[index]` without touching the rest of the array. Covered by a new `pointer-router.test.ts` case; `pointer/get_set_morphtargets`'s unhandled-pointer count is now 0 (was 1 family, 1 example). | N/A — this is this repo's own bug, not an upstream one; no monorepo-side change needed. |
+| F10 | `UserInteractions/` (`event/onSelect`, `event/onHoverIn`/`event/onHoverOut`) is structurally excluded from BOTH `test-index.json` and `mathtests-index.json` (confirmed: neither file lists a `UserInteractions/...` entry), and `packages/conformance/src/protocol.ts`'s `judgeTest`/`EngineLike` has no hook at all for "synthesize a user gesture partway through the run" — even though the corpus itself ships a fully-specified, machine-readable answer for how to do this (`Tests/Interactivity/UserInteractions/README.md`'s `requiredInteractions` array + "How to run these automatically" section, per test-Json oracle). A downstream host wanting to exercise this category has no official `EngineLike`-compatible way to do it and must reverse-engineer the README's suggested flow itself. | Medium (the category is real, spec-covered, and left completely untested by every official runner — `run-interp`/`run-compiled` skip it too, per `packages/runtime-lib/src/engine.ts`'s own comment acknowledging this) | `apps/demo/src/conformance.ts`'s `judgeInteractionTest` is a **local, hand-maintained fork** of `judgeTest`'s body (not an edit to the vendored `protocol.ts`, to keep that file's verbatim-provenance guarantee intact) with one inserted step: synthesize every `mustFire` `requiredInteractions` entry via the real host right after `engine.start()`. `tests/conformance/assets.ts`'s `loadUserInteractionAssets`/`isUserInteractionTestName` resolve the 2 tests by fixed on-disk path since no index lists them. Both tests now pass through this fork (`subset.json`, 88/88). | Publish an official `judgeInteractionTest`-equivalent (or extend `EngineLike`/`judgeTest` with an optional interaction-injection hook) as part of `@gltfi/conformance`, and/or add `UserInteractions/*` to `test-index.json` with an explicit `requiresUserInteraction` flag so tooling can discover the category exists without grepping the corpus's own README by hand. |
 
-### Additional findings (beyond F1-F8, surfaced during M1 implementation)
+### Unmapped by design (M4)
+
+Pointer families this repo's router deliberately does NOT route, scoped
+this way per the M4 plan's own instruction ("map what exists cleanly,
+record the rest as diagnostics") rather than because of any technical
+blocker — every one of these falls through to
+`DiagnosticsRecorder.recordUnknownPointer` (family-normalized, counted, not
+silently dropped) exactly like a genuinely-unsupported pointer would, and
+`pointer-router-m4.test.ts` has an explicit regression test asserting this
+stays true even against a `MeshPhysicalMaterial` that DOES support the
+underlying three.js property:
+
+- **`KHR_materials_iridescence`** (`iridescenceFactor`, `iridescenceIor`,
+  `iridescenceThicknessMinimum`/`Maximum`, `iridescenceTexture` transform) —
+  three.js's `MeshPhysicalMaterial` actually supports all of these
+  (`iridescence`/`iridescenceIOR`/`iridescenceThicknessRange`/
+  `iridescenceMap`), so routing them would be a small, mechanical addition
+  if a future embedder needs this family; simply outside the plan's
+  explicit M4 factor list (`emissive_strength, clearcoat, sheen,
+  transmission, ior, specular`).
+- **`KHR_materials_anisotropy`** (`anisotropyStrength`, `anisotropyRotation`,
+  `anisotropyTexture` transform) — same story (`MeshPhysicalMaterial.anisotropy`/
+  `anisotropyRotation`/`anisotropyMap` all exist), same reason (not on the
+  M4 list).
+- **`KHR_materials_volume`** (`thicknessFactor`, `attenuationDistance`,
+  `attenuationColor`, `thicknessTexture` transform) — same story
+  (`MeshPhysicalMaterial.thickness`/`attenuationDistance`/`attenuationColor`/
+  `thicknessMap` all exist).
+- **`KHR_materials_dispersion`** (`dispersion`) — same story
+  (`MeshPhysicalMaterial.dispersion` exists).
+- **`KHR_texture_transform` on `specularTexture`/`specularColorTexture`,
+  `transmissionTexture`, and `KHR_materials_volume`'s `thicknessTexture`** —
+  scoped out specifically because the M4 plan bounded the
+  "remaining KHR_texture_transform slots" work to "all texture infos the
+  monorepo's `resolveTextureInfoFromPointer` covers"
+  (`packages/gltf/src/index.ts`), and that function's own texture-info list
+  stops at `baseColorTexture`/`metallicRoughnessTexture`/`normalTexture`/
+  `occlusionTexture`/`emissiveTexture`/clearcoat's 3/sheen's 2 — it does not
+  cover specular/transmission/volume textures either, so this repo's router
+  doesn't either, by the same bound. The corresponding FACTOR pointers for
+  these three families ARE routed (`specularFactor`/`specularColorFactor`,
+  `transmissionFactor`) — only their texture-transform sub-slots are out of
+  scope.
+
+Empirically: exactly one conformance-subset test exercises any of these —
+`pointer/set_and_get` (a test built specifically to probe pointer-family
+breadth), producing 31 unhandled-pointer diagnostic entries, one per
+family/material-index combination it touches, and nothing else in the
+subset. All 13 showcase Models produce **zero** unhandled pointers of any
+kind (`pnpm pointer:sweep`) — none of them use any of these five families.
+
+### Additional findings (beyond F1-F9, surfaced during M1-M4 implementation)
 
 | # | What | Notes |
 |---|---|---|
@@ -58,11 +118,44 @@ what's deferred to M4.
 | A3 | The plan's exploration notes state three.js's GLTFLoader negates `KHR_texture_transform`'s rotation sign on load ("texture rotation sign negated by loader (mirror on write)"). Reading three@0.185.0's actual `GLTFTextureTransformExtension.extendTexture` shows a direct, unnegated assignment: `texture.rotation = transform.rotation`. | `pointer-router.ts`'s rotation row mirrors the **verified** behavior (no negation), not the plan's predicted one. None of the 13 showcase Models' compiled graphs actually contain a `pointer/set` node targeting texture rotation (only `offset`/`scale`, exercised by Calculator) — so in practice this row is exercised only by `pointer-router.test.ts`, not yet by any real asset. Worth re-checking if/when a Model that does use it surfaces in M3's broader conformance subset. |
 | A4 | `THREE.Raycaster.intersectObject(root, true)` does **not** consult `Object3D.visible` at all (confirmed by reading `Raycaster.js`'s internal `intersect()` — it recurses into every child regardless of visibility). The plan's claim that "`Object3D.visible` matches `KHR_node_visibility` semantics 1:1" is true for *rendering*, but picking eligibility needed its own explicit ancestor-visibility walk (`picking.ts`'s `isEffectivelyVisible`) — relying on the raycast call alone to have filtered invisible geometry would silently let a host pick/hover/select through a KHR_node_visibility-hidden node. | Handled in `picking.ts`. Flagged here because it's an easy trap for anyone assuming "visible" is free just because rendering already gets it right. |
 | A5 | `Material.needsUpdate` is a **write-only** trigger property in three.js — assigning `true` bumps an internal `.version` counter; reading `needsUpdate` back is always `undefined`. Not adapter-facing (the router only ever *writes* it), but tripped up this repo's own test suite once (`pointer-router.test.ts`'s "one-time transparent flip" case originally asserted `expect(mat.needsUpdate).toBe(false)`, which is not a meaningful assertion against a write-only property — fixed to assert `.version` didn't advance on the second write instead). | Documented here purely so a future contributor debugging "why did my diagnostics/needsUpdate assertion fail" doesn't lose the same twenty minutes. |
-| A6 | M2 finding, and the answer to an open M1 question: under real `GLTFLoader.parse` + a real `ThreeInteractivityHost` + real rendering (WebGL2 software backend in this sandbox — see A7), all 13 showcase Models load and run with **zero unhandled pointer families** reported by `host.diagnostics()` — verified by a puppeteer sweep loading every `Models/*` GLB in gallery mode and reading the diagnostics overlay (not itself checked into a script; ad hoc during this milestone, same caveat as F6's corpus scan). | Confirms the plan's "must-have pointer families... covers all 13 showcase Models" claim empirically, not just by static graph inspection (which is how the M1 router's family list was originally derived — see F6). Worth turning into an actual CI-checked assertion in M4 rather than leaving it as a one-off finding. |
+| A6 | M2 finding, and the answer to an open M1 question: under real `GLTFLoader.parse` + a real `ThreeInteractivityHost` + real rendering (WebGL2 software backend in this sandbox — see A7), all 13 showcase Models load and run with **zero unhandled pointer families** reported by `host.diagnostics()` — verified by a puppeteer sweep loading every `Models/*` GLB in gallery mode and reading the diagnostics overlay (not itself checked into a script; ad hoc during this milestone, same caveat as F6's corpus scan). **Superseded at M4** by `scripts/pointer-sweep.mjs` (`pnpm pointer:sweep`) — a real, CI-runnable, renderer-less script doing exactly this, confirming the same zero-unhandled-pointers result post-M4 router expansion (see this document's verdict table). | Confirms the plan's "must-have pointer families... covers all 13 showcase Models" claim empirically, not just by static graph inspection (which is how the M1 router's family list was originally derived — see F6). This is exactly the "turn into an actual CI-checked assertion" follow-up A6 itself called for — done. |
 | A7 | `WebGPURenderer` (`three/webgpu`) auto-falls-back to a WebGL2 backend (`WebGPUBackend`'s `getFallback` callback, see `src/renderers/webgpu/WebGPURenderer.js`) whenever `navigator.gpu` / an adapter request is unavailable — confirmed empirically in this sandbox (same "no `/dev/dri` render-node access" environment limitation the sibling monorepo's `scripts/render-verify.mjs` documents for its own WebGPU path): `renderer.backend.isWebGPUBackend` reads `false` here even without `?webgl=1`. The fallback itself works cleanly (`apps/demo`'s gallery mode renders all 13 Models correctly either way — see the README's Demo app section), so this is an environment note, not an adapter or renderer bug. | Not adapter-facing at all (three.js's own renderer, not `@gltfi/three-adapter`) — logged here only because a future contributor re-running the puppeteer gallery sweep on this same sandbox should not be surprised the "Renderer" overlay field says "WebGL2 (auto fallback)" even when `?webgl=1` was never passed. A machine with real GPU passthrough should show "WebGPU" instead. |
 | A8 | `apps/demo/src/conformance.ts` bridges `@gltfi/three-adapter`'s `engineLikeFromHost` (whose `EngineLike.getVariableByIndex` deliberately returns `unknown` — see F2's `testing.ts` note, that file avoids depending on `@gltfi/kernel` at all) onto `tests/conformance/protocol.ts`'s stricter, `@gltfi/kernel`-`Value`-returning `EngineLike`. The two are structurally identical at runtime (`InteractivityRuntime.getVariable` already returns a real kernel `Value`), but TypeScript won't accept a `() => unknown`-returning function where `() => Value` is expected, so `conformance.ts`'s `toProtocolEngine` does one explicit `as Value` cast to reconcile them. | A minor compounding of F2 in demo/consumer code (not the adapter package itself) — confirmed at M3: `tests/conformance/run.mjs` needed no equivalent bridge of its own (it only orchestrates over `page.evaluate`; the bridge lives entirely inside the page, in `conformance.ts`), so this stayed a one-site cost rather than spreading to the node-side runner too. |
 | A9 | M3 finding: `pointer/get_set_morphtargets` passed both before and after F9's fix, even though the *only* difference was whether `Mesh.morphTargetInfluences` actually got written — meaning the corpus's `pointer/get` graph nodes are not reading back through the `SceneAdapter`/three.js scene state at all. Cross-referencing `packages/runtime/src/interpreter.ts` in the monorepo: `pointer/get` resolves against the interpreter's own JSON-tree-plus-overrides model (the same source `setPointerValue` writes into before ever calling `SceneAdapter.applyPointer`), independent of whatever the host does with the write. | Reframes what "conformance passes" proves for a real host: it proves the interpreter's own value bookkeeping and event/flow timing are correct end-to-end (graph logic), but a pointer family with zero router coverage can pass every relevant subtest while never visibly doing anything in the actual rendered scene. F9's bug was only caught because `host.diagnostics().unknownPointers` is inspected as a *separate* signal from `judgeTest`'s pass/fail — reinforces that diagnostics-driven auditing (not just the pass rate) is load-bearing for judging real adapter correctness, and that a 100% subset pass rate does not by itself mean "every must-have family actually works." |
 | A10 | M3 cross-check: ran the sibling monorepo's `node packages/conformance/dist/run-interp.js` (all 145 corpus tests, bare interpreter, no host/adapter in the loop at all) — "All 145 tests passed." Every one of the 86 names in `tests/conformance/subset.json` appears as `PASS` in that output, matching this repo's own `pnpm conformance` verdict for the same names. Confirms `ThreeInteractivityHost`'s `start()`/`tick()` ordering (see `host.ts`) is behaviorally equivalent to the monorepo's own engine-driving path for judge purposes — the plan's M3 risk ("start() ordering vs judge protocol") did not reproduce. | No `INTERACTIVITY_TESTS_ROOT`-style env override was needed or added to either runner — comparing name-for-name PASS/PASS against `run-interp`'s full-corpus log was sufficient and simpler than trying to filter it to exactly 10 names. |
+| A11 | M4 finding: `GLTFLoader.js` fans a SINGLE glTF `metallicRoughnessTexture` info out to TWO separate three.js material properties (`metalnessMap` AND `roughnessMap`, both pointing at the same cached `Texture` instance at load time) — not documented anywhere obvious, found by reading `GLTFLoader.js`'s material-building code directly (two `parser.assignTexture` calls against the one texture-info object). `tables.ts`'s `getOrCloneTextureForWrite` had to be generalized from a single `slot` string to a `slots: readonly string[]` array so a `KHR_texture_transform` write against `metallicRoughnessTexture` clones ONCE and repoints BOTH properties at the same clone — cloning per-slot independently would have desynced offset/scale/rotation between the two the moment a second transform write landed. | Not upstream friction (this is just how GLTFLoader legitimately represents the glTF data model in three.js's split roughness/metalness map slots) — logged here purely because it's a non-obvious "more than one three.js property can alias the same glTF texture info" case a future contributor extending the texture-transform router to a NEW family should check for before assuming a 1:1 slot mapping. |
+| A12 | M4 finding, `KHR_lights_punctual`: three.js's `SpotLight` has no separate `innerConeAngle`/`outerConeAngle` properties — only the derived `angle` (== `outerConeAngle`) and `penumbra` (`1 - innerConeAngle/outerConeAngle`, per `GLTFLoader.js`'s own `GLTFLightsExtension._loadLight` conversion). A pointer/set touching only ONE of the two glTF angles (which the conformance corpus's `pointer/set_and_get` test does — see its per-field write sequence) needs the OTHER angle remembered somewhere to recompute `penumbra` correctly, since `SpotLight` itself has nowhere to store it. `tables.ts`'s `IndexTables` grew a small `spotConeAngles` side-table (seeded by reverse-computing from the light's own GLTFLoader-assigned `angle`/`penumbra` at build time) purely to make this round-trip correctly. | Not upstream friction (three.js's own `SpotLight` API choice, unrelated to `@gltfi`) — logged as a "this is genuinely subtle, don't assume a 1:1 glTF-field-to-three.js-property mapping for lights either" note, same spirit as A11. |
+| A13 | M4 finding, `event/onSelect`'s `selectionRayOrigin` output socket: initially assumed (incorrectly) that a programmatic `host.select(nodeIndex, point)` call with no `rayOrigin` argument (`ThreeInteractivityHost.select`'s own default is `[NaN, NaN, NaN]`, i.e. "no ray") was the right way to drive `UserInteractions/eventOnSelect`'s oracle — it is not. That test's own graph checks `selectionRayOrigin` came out FULLY FINITE (`math/isNaN` per component, OR'd, expected `false`), modeling a real pointer/controller gesture that DOES have a 3D ray behind it; a NaN ray origin (this adapter's own "no ray provided" default) fails that subtest. `judgeInteractionTest` (see F10) now always passes a real, finite `rayOrigin` (`[0, 0, 5]`) for synthesized `"select"` interactions. | Reframes `ThreeInteractivityHost.select`'s own `rayOrigin` default: it's a reasonable default for a host that genuinely has no ray (e.g. a plain 2D click with no `Raycaster` in the loop at all), but any host driving `event/onSelect`'s FULL output contract (not just `selectedNode`) needs to supply a real one. Not itself upstream friction — `runtime.selectionRayOrigin`'s `NaN`-when-absent behavior (`packages/runtime/src/host.ts`'s `setSelection`) is correct and by design; this is a "the adapter's own convenience default isn't always the right one to reach for" note for future contributors of THIS repo, not a monorepo-side gap. |
+| A14 | M4 finding, Flocking perf: `pnpm perf:flocking` (`scripts/perf-flocking.mjs`, headless/renderer-less, real `ThreeInteractivityHost.tick()`) measured **avg 10.49ms / min 8.40ms / max 12.40ms per tick** over 600 ticks (10 simulated seconds at a fixed 1/60s step) against Flocking.glb (1709 `KHR_interactivity` graph nodes — the corpus's densest showcase Model by a wide margin). See this document's "Flocking perf note" section and the README for the full write-up; raw numbers in `reports/perf-flocking.json` (gitignored, regenerate via `pnpm perf:flocking`). | An avg tick cost above 10ms leaves limited headroom against a 16.6ms (60fps) frame budget once real rendering, `consumeDirty`-driven scene updates, and any other per-frame app work are added on top — worth profiling `pointer-router.ts`'s dispatch (currently a linear `ROUTER_TABLE` scan per pointer-set, see `applyPointer`'s own loop) if Flocking-scale graphs turn out to be a realistic target for an embedder, rather than an edge case. Not filed as upstream friction (this is adapter/dispatch-side cost, not interpreter-side) — logged here as a concrete follow-up for a future performance pass on THIS repo's own router, should that become a priority. |
+
+## Flocking perf note
+
+`Flocking.glb` (1709 `KHR_interactivity` graph nodes — by a wide margin the
+densest of the 13 showcase Models, and the one the plan's own manual
+checklist flags as "the corpus's best stress test for the pointer-router's
+per-frame write volume") was measured headless, renderer-less, via
+`pnpm perf:flocking` (`scripts/perf-flocking.mjs` → `apps/demo/src/conformance.ts`'s
+`perfFlocking()`, exposed on `window.__conformance` in `?conformance=1`
+mode): 600 `host.tick(1/60)` + `host.consumeDirty()` calls (10 simulated
+seconds at a fixed step, 10 warm-up ticks excluded from the average) timed
+with `performance.now()` around each call — the same span
+`apps/demo/src/gallery.ts`'s own rAF-loop "tick() avg" diagnostics-overlay
+readout measures, just over a fixed, reproducible window instead of
+whatever the render loop's actual frame timing happens to be.
+
+| | |
+|---|---|
+| Avg tick cost | **10.49 ms** |
+| Min / Max | 8.40 ms / 12.40 ms |
+| Window | 600 ticks, 10 simulated seconds @ 1/60s step (+10 excluded warm-up ticks) |
+| Total wall time | 6.30 s |
+| Environment | This sandbox's CPU, headless Chrome via puppeteer-core — see A7 for this same sandbox's software-rendering caveat (not relevant here since this measurement never touches a renderer at all, but the CPU itself is still whatever this sandbox provides, not necessarily representative hardware) |
+
+Raw data: `reports/perf-flocking.json` (gitignored, regenerate via
+`pnpm perf:flocking`). See A14 above for the interpretation (limited
+headroom against a 60fps frame budget once real rendering is added on top;
+`pointer-router.ts`'s current linear per-pointer-set family scan is the
+first place to look if this ever needs to get faster).
 
 ## Feed-back-upstream checklist
 
@@ -79,5 +172,8 @@ gated per the plan).
 - [ ] F6: publish an engine-agnostic pointer-path family/grammar table instead of leaving it as `interpreter.ts` implementation detail.
 - [ ] F7: unblock npm publish for `@gltfi/*`; add richer subpath `exports` maps.
 - [ ] F8: publish `@gltfi/conformance`'s judge protocol (`protocol.ts` + an `interp-adapter.ts`-equivalent) as a consumable package.
+- [ ] F9: N/A — this repo's own bug, already fixed here; no monorepo change needed.
+- [ ] F10: publish an official interaction-injection hook for `UserInteractions/*` (extend `EngineLike`/`judgeTest`, or ship a `judgeInteractionTest`-equivalent in `@gltfi/conformance`); add `UserInteractions/*` to `test-index.json` with a `requiresUserInteraction` flag so tooling can discover the category without grepping the corpus README.
 - [ ] A2: re-verify the extensionsRequired hard-fail claim against the three.js version actually used at the time of any future fix, in case a later three.js release does tighten this.
 - [ ] A3: re-verify the KHR_texture_transform rotation-sign claim once a real showcase/conformance asset exercises that pointer family.
+- [ ] A14: profile `pointer-router.ts`'s per-pointer-set `ROUTER_TABLE` linear scan if Flocking-scale (1700+ node) graphs turn out to be a realistic embedder target — not urgent (10.49ms avg still leaves some frame budget), but the first place to look for a future perf pass.

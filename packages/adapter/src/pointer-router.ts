@@ -60,6 +60,169 @@ function nodeOrWarn(tables: IndexTables, nodeIndex: number, diagnostics: Diagnos
   return object;
 }
 
+// M4 helpers shared by the nice-to-have PBR/KHR_materials_*/lights rows
+// below (factored out once the M1 must-have rows above stopped being the
+// only callers — see each helper's own doc comment).
+
+// Runs `fn` once per Material in `materialIndex`'s clone-array fanout
+// (tables.materialsByIndex), recording a diagnostic note (not throwing, not
+// silently no-oping) when the material index has no tracked materials at
+// all — same "note, don't drop" discipline as nodeOrWarn above and the M1
+// baseColorFactor row's own inline version of this loop.
+function forEachMaterial(
+  tables: IndexTables,
+  materialIndex: number,
+  diagnostics: DiagnosticsRecorder,
+  pointer: string,
+  fn: (material: THREE.Material) => void
+): void {
+  const materials = tables.materialsByIndex[materialIndex];
+  if (!materials || materials.length === 0) {
+    diagnostics.recordNote(`pointer-router: no materials for material index ${materialIndex} (pointer ${pointer})`);
+    return;
+  }
+  for (const material of materials) {
+    fn(material);
+  }
+}
+
+// Writes a single-precision-float material property (metalness, roughness,
+// emissiveIntensity, clearcoat, ior, ...) that may not exist on every
+// Material subtype three.js's GLTFLoader can produce — e.g. `clearcoat` only
+// exists once GLTFLoader has upgraded a material to MeshPhysicalMaterial
+// (only happens when the glTF JSON itself carries KHR_materials_clearcoat).
+// Records a diagnostic note instead of throwing/silently no-oping when the
+// property is missing, mirroring forEachMaterial's own discipline.
+function setNumberProp(material: THREE.Material, prop: string, value: PointerValue, diagnostics: DiagnosticsRecorder, pointer: string): void {
+  if (!(prop in material)) {
+    diagnostics.recordNote(`pointer-router: material lacks '${prop}' (pointer ${pointer})`);
+    return;
+  }
+  const [num = 0] = toNumberArray(value);
+  (material as unknown as Record<string, number>)[prop] = num;
+}
+
+// Same idea as setNumberProp, for a THREE.Color-typed material property
+// (emissive, sheenColor, specularColor, ...). Always linear-space
+// (THREE.LinearSRGBColorSpace) — every KHR_materials_* factor this repo
+// routes uses glTF's own linear convention, matching each corresponding
+// GLTFLoader.js extension class's own `setRGB(..., LinearSRGBColorSpace)`
+// call at load time (see this file's per-row comments for the exact
+// GLTFLoader.js class each mirrors).
+function setColorProp(material: THREE.Material, prop: string, value: PointerValue, diagnostics: DiagnosticsRecorder, pointer: string): void {
+  const color = (material as unknown as Record<string, THREE.Color | undefined>)[prop];
+  if (!color) {
+    diagnostics.recordNote(`pointer-router: material lacks '${prop}' (pointer ${pointer})`);
+    return;
+  }
+  const [r = 1, g = 1, b = 1] = toNumberArray(value);
+  color.setRGB(r, g, b, THREE.LinearSRGBColorSpace);
+}
+
+function lightOrNote(tables: IndexTables, lightIndex: number, diagnostics: DiagnosticsRecorder, pointer: string): THREE.Light | undefined {
+  const light = tables.lightsByIndex[lightIndex];
+  if (!light) {
+    diagnostics.recordNote(`pointer-router: no Light for light index ${lightIndex} (pointer ${pointer})`);
+  }
+  return light;
+}
+
+// Recomputes SpotLight.angle/.penumbra from the pair of raw glTF cone
+// angles (see tables.ts's SpotConeAngles doc comment for why both are
+// tracked independently) — mirrors GLTFLoader.js's own
+// GLTFLightsExtension._loadLight conversion exactly:
+//   angle = outerConeAngle
+//   penumbra = 1 - innerConeAngle / outerConeAngle
+// Guards outerConeAngle === 0 (matches nothing meaningful to divide by;
+// GLTFLoader.js itself never produces that case since its own
+// outerConeAngle default is Math.PI / 4, but a pointer/set could still
+// drive it there) by leaving penumbra at 0 rather than producing NaN.
+function applySpotConeAngles(light: { angle: number; penumbra: number }, angles: { innerConeAngle: number; outerConeAngle: number }): void {
+  light.angle = angles.outerConeAngle;
+  light.penumbra =
+    angles.outerConeAngle > 0 ? Math.min(1, Math.max(0, 1 - angles.innerConeAngle / angles.outerConeAngle)) : 0;
+}
+
+// Every texture info gltf-interactivity's own packages/gltf/src/index.ts's
+// resolveTextureInfoFromPointer supports, beyond baseColorTexture (routed
+// by the M1 rows above already) — `pointerPrefix` is the JSON-pointer path
+// segment (after "/materials/{materialIndex}/") up to and including the
+// texture-info property name itself; `textureInfoKey` namespaces
+// IndexTables' clone-cache (tables.ts's getOrCloneTextureForWrite) per
+// texture info; `slots` lists every three.js Material property GLTFLoader.js
+// fans this one glTF texture info out to (more than one for
+// metallicRoughnessTexture — see getOrCloneTextureForWrite's own comment).
+const TEXTURE_INFO_ROUTES: ReadonlyArray<{ pointerPrefix: string; textureInfoKey: string; slots: readonly string[] }> = [
+  { pointerPrefix: "pbrMetallicRoughness/metallicRoughnessTexture", textureInfoKey: "metallicRoughnessTexture", slots: ["metalnessMap", "roughnessMap"] },
+  { pointerPrefix: "normalTexture", textureInfoKey: "normalTexture", slots: ["normalMap"] },
+  { pointerPrefix: "occlusionTexture", textureInfoKey: "occlusionTexture", slots: ["aoMap"] },
+  { pointerPrefix: "emissiveTexture", textureInfoKey: "emissiveTexture", slots: ["emissiveMap"] },
+  { pointerPrefix: "extensions/KHR_materials_clearcoat/clearcoatTexture", textureInfoKey: "clearcoatTexture", slots: ["clearcoatMap"] },
+  {
+    pointerPrefix: "extensions/KHR_materials_clearcoat/clearcoatRoughnessTexture",
+    textureInfoKey: "clearcoatRoughnessTexture",
+    slots: ["clearcoatRoughnessMap"]
+  },
+  { pointerPrefix: "extensions/KHR_materials_clearcoat/clearcoatNormalTexture", textureInfoKey: "clearcoatNormalTexture", slots: ["clearcoatNormalMap"] },
+  { pointerPrefix: "extensions/KHR_materials_sheen/sheenColorTexture", textureInfoKey: "sheenColorTexture", slots: ["sheenColorMap"] },
+  { pointerPrefix: "extensions/KHR_materials_sheen/sheenRoughnessTexture", textureInfoKey: "sheenRoughnessTexture", slots: ["sheenRoughnessMap"] }
+];
+
+// Generates the offset/scale/rotation RouterRow triple for one texture info
+// — same apply-bodies as the M1 baseColorTexture rows above, parameterized
+// instead of hand-repeated 9 more times. `pointerPrefix` segments are
+// literal JSON-pointer path components (no regex metacharacters in any of
+// TEXTURE_INFO_ROUTES' entries), so escaping "/" is the only transform
+// needed to build each row's pattern.
+function textureTransformRows(pointerPrefix: string, textureInfoKey: string, slots: readonly string[]): RouterRow[] {
+  const escapedPrefix = pointerPrefix.replace(/\//g, "\\/");
+  const familyBase = `/materials/*/${pointerPrefix}/extensions/KHR_texture_transform`;
+  const patternBase = `^\\/materials\\/(\\d+)\\/${escapedPrefix}\\/extensions\\/KHR_texture_transform`;
+  const noteFor = (materialIndex: string, pointer: string) =>
+    `pointer-router: no ${textureInfoKey} for material index ${materialIndex} (pointer ${pointer})`;
+  return [
+    {
+      family: `${familyBase}/offset`,
+      pattern: new RegExp(`${patternBase}\\/offset$`),
+      apply(tables, match, value, diagnostics) {
+        const texture = tables.getOrCloneTextureForWrite(Number(match[1]), textureInfoKey, slots);
+        if (!texture) {
+          diagnostics.recordNote(noteFor(match[1], match[0]));
+          return;
+        }
+        const [x = 0, y = 0] = toNumberArray(value);
+        texture.offset.set(x, y);
+      }
+    },
+    {
+      family: `${familyBase}/scale`,
+      pattern: new RegExp(`${patternBase}\\/scale$`),
+      apply(tables, match, value, diagnostics) {
+        const texture = tables.getOrCloneTextureForWrite(Number(match[1]), textureInfoKey, slots);
+        if (!texture) {
+          diagnostics.recordNote(noteFor(match[1], match[0]));
+          return;
+        }
+        const [x = 1, y = 1] = toNumberArray(value);
+        texture.repeat.set(x, y);
+      }
+    },
+    {
+      family: `${familyBase}/rotation`,
+      pattern: new RegExp(`${patternBase}\\/rotation$`),
+      apply(tables, match, value, diagnostics) {
+        const texture = tables.getOrCloneTextureForWrite(Number(match[1]), textureInfoKey, slots);
+        if (!texture) {
+          diagnostics.recordNote(noteFor(match[1], match[0]));
+          return;
+        }
+        const [radians = 0] = toNumberArray(value);
+        texture.rotation = radians;
+      }
+    }
+  ];
+}
+
 const ROUTER_TABLE: RouterRow[] = [
   {
     family: "/nodes/*/translation",
@@ -239,7 +402,7 @@ const ROUTER_TABLE: RouterRow[] = [
     family: "/materials/*/pbrMetallicRoughness/baseColorTexture/extensions/KHR_texture_transform/offset",
     pattern: /^\/materials\/(\d+)\/pbrMetallicRoughness\/baseColorTexture\/extensions\/KHR_texture_transform\/offset$/,
     apply(tables, match, value, diagnostics) {
-      const texture = tables.getOrCloneTextureForWrite(Number(match[1]), "map");
+      const texture = tables.getOrCloneTextureForWrite(Number(match[1]), "baseColorTexture", ["map"]);
       if (!texture) {
         diagnostics.recordNote(`pointer-router: no baseColorTexture for material index ${match[1]} (pointer ${match[0]})`);
         return;
@@ -252,7 +415,7 @@ const ROUTER_TABLE: RouterRow[] = [
     family: "/materials/*/pbrMetallicRoughness/baseColorTexture/extensions/KHR_texture_transform/scale",
     pattern: /^\/materials\/(\d+)\/pbrMetallicRoughness\/baseColorTexture\/extensions\/KHR_texture_transform\/scale$/,
     apply(tables, match, value, diagnostics) {
-      const texture = tables.getOrCloneTextureForWrite(Number(match[1]), "map");
+      const texture = tables.getOrCloneTextureForWrite(Number(match[1]), "baseColorTexture", ["map"]);
       if (!texture) {
         diagnostics.recordNote(`pointer-router: no baseColorTexture for material index ${match[1]} (pointer ${match[0]})`);
         return;
@@ -276,7 +439,7 @@ const ROUTER_TABLE: RouterRow[] = [
     family: "/materials/*/pbrMetallicRoughness/baseColorTexture/extensions/KHR_texture_transform/rotation",
     pattern: /^\/materials\/(\d+)\/pbrMetallicRoughness\/baseColorTexture\/extensions\/KHR_texture_transform\/rotation$/,
     apply(tables, match, value, diagnostics) {
-      const texture = tables.getOrCloneTextureForWrite(Number(match[1]), "map");
+      const texture = tables.getOrCloneTextureForWrite(Number(match[1]), "baseColorTexture", ["map"]);
       if (!texture) {
         diagnostics.recordNote(`pointer-router: no baseColorTexture for material index ${match[1]} (pointer ${match[0]})`);
         return;
@@ -284,7 +447,293 @@ const ROUTER_TABLE: RouterRow[] = [
       const [radians = 0] = toNumberArray(value);
       texture.rotation = radians;
     }
-  }
+  },
+
+  // ---------------------------------------------------------------------
+  // M4 nice-to-have families begin here. Derived from three sources: (1)
+  // the plan's own M4 scope list, (2) reading gltf-interactivity's
+  // packages/gltf/src/index.ts's resolveTextureInfoFromPointer (the
+  // authoritative "which texture infos does this ecosystem's own reference
+  // RenderScene support" list — bounds the KHR_texture_transform slot set
+  // below to exactly that, deliberately not the wider set the conformance
+  // corpus's pointer/set_and_get test happens to exercise, e.g.
+  // KHR_materials_anisotropy/iridescence/volume/dispersion texture
+  // transforms and factors are intentionally NOT routed here — they fall
+  // through to the generic unknown-pointer diagnostic and are documented as
+  // "unmapped by design" in INTEGRATION-NOTES.md), and (3) reading
+  // three@0.185.0's actual GLTFLoader.js extension classes
+  // (GLTFMaterialsEmissiveStrengthExtension/Clearcoat/Sheen/Transmission/
+  // Ior/Specular/LightsExtension) for the exact three.js property names +
+  // color-space/unit conventions each row below mirrors.
+  // ---------------------------------------------------------------------
+
+  {
+    family: "/materials/*/pbrMetallicRoughness/metallicFactor",
+    pattern: /^\/materials\/(\d+)\/pbrMetallicRoughness\/metallicFactor$/,
+    apply(tables, match, value, diagnostics) {
+      forEachMaterial(tables, Number(match[1]), diagnostics, match[0], (material) => {
+        setNumberProp(material, "metalness", value, diagnostics, match[0]);
+      });
+    }
+  },
+  {
+    family: "/materials/*/pbrMetallicRoughness/roughnessFactor",
+    pattern: /^\/materials\/(\d+)\/pbrMetallicRoughness\/roughnessFactor$/,
+    apply(tables, match, value, diagnostics) {
+      forEachMaterial(tables, Number(match[1]), diagnostics, match[0], (material) => {
+        setNumberProp(material, "roughness", value, diagnostics, match[0]);
+      });
+    }
+  },
+  {
+    // Linear-space, matching baseColorFactor's own setRGB(..., LinearSRGBColorSpace)
+    // row above and GLTFLoader.js's own materialParams.emissive assignment
+    // (`new Color().setRGB(ef[0], ef[1], ef[2], LinearSRGBColorSpace)`).
+    family: "/materials/*/emissiveFactor",
+    pattern: /^\/materials\/(\d+)\/emissiveFactor$/,
+    apply(tables, match, value, diagnostics) {
+      forEachMaterial(tables, Number(match[1]), diagnostics, match[0], (material) => {
+        setColorProp(material, "emissive", value, diagnostics, match[0]);
+      });
+    }
+  },
+  {
+    // glTF's normalTexture.scale is one scalar; three.js's normalScale is a
+    // Vector2 (x/y independently scalable) but GLTFLoader.js's own load-time
+    // conversion applies the SAME scalar to both components
+    // (`materialParams.normalScale.set(scale, scale)`) — mirrored verbatim.
+    family: "/materials/*/normalTexture/scale",
+    pattern: /^\/materials\/(\d+)\/normalTexture\/scale$/,
+    apply(tables, match, value, diagnostics) {
+      forEachMaterial(tables, Number(match[1]), diagnostics, match[0], (material) => {
+        const normalScale = (material as unknown as Record<string, THREE.Vector2 | undefined>).normalScale;
+        if (!normalScale) {
+          diagnostics.recordNote(`pointer-router: material lacks 'normalScale' (pointer ${match[0]})`);
+          return;
+        }
+        const [scale = 1] = toNumberArray(value);
+        normalScale.set(scale, scale);
+      });
+    }
+  },
+  {
+    // -> Material.aoMapIntensity, matching GLTFLoader.js's
+    // `materialParams.aoMapIntensity = materialDef.occlusionTexture.strength`.
+    family: "/materials/*/occlusionTexture/strength",
+    pattern: /^\/materials\/(\d+)\/occlusionTexture\/strength$/,
+    apply(tables, match, value, diagnostics) {
+      forEachMaterial(tables, Number(match[1]), diagnostics, match[0], (material) => {
+        setNumberProp(material, "aoMapIntensity", value, diagnostics, match[0]);
+      });
+    }
+  },
+  {
+    // -> Material.alphaTest, matching GLTFLoader.js's ALPHA_MODES.MASK
+    // handling (`materialParams.alphaTest = materialDef.alphaCutoff ?? 0.5`).
+    // A pointer/set here only makes sense once alphaMode is already MASK —
+    // this row does not itself flip alphaMode/transparent, it only ever
+    // writes the cutoff threshold (glTF has no runtime-settable "alphaMode"
+    // pointer at all; it is a load-time-only material field).
+    family: "/materials/*/alphaCutoff",
+    pattern: /^\/materials\/(\d+)\/alphaCutoff$/,
+    apply(tables, match, value, diagnostics) {
+      forEachMaterial(tables, Number(match[1]), diagnostics, match[0], (material) => {
+        setNumberProp(material, "alphaTest", value, diagnostics, match[0]);
+      });
+    }
+  },
+
+  // --- KHR_materials_* factors (MeshPhysicalMaterial-only properties;
+  // GLTFLoader.js only upgrades a material to MeshPhysicalMaterial when its
+  // JSON actually carries one of these extensions, so every row below
+  // duck-type-checks the property exists rather than assuming it — a
+  // fanned-out clone array should always agree, but a defensive diagnostic
+  // note costs nothing and catches a mismatched/partial material set). ---
+  {
+    family: "/materials/*/extensions/KHR_materials_emissive_strength/emissiveStrength",
+    pattern: /^\/materials\/(\d+)\/extensions\/KHR_materials_emissive_strength\/emissiveStrength$/,
+    apply(tables, match, value, diagnostics) {
+      forEachMaterial(tables, Number(match[1]), diagnostics, match[0], (material) => {
+        setNumberProp(material, "emissiveIntensity", value, diagnostics, match[0]);
+      });
+    }
+  },
+  {
+    family: "/materials/*/extensions/KHR_materials_clearcoat/clearcoatFactor",
+    pattern: /^\/materials\/(\d+)\/extensions\/KHR_materials_clearcoat\/clearcoatFactor$/,
+    apply(tables, match, value, diagnostics) {
+      forEachMaterial(tables, Number(match[1]), diagnostics, match[0], (material) => {
+        setNumberProp(material, "clearcoat", value, diagnostics, match[0]);
+      });
+    }
+  },
+  {
+    family: "/materials/*/extensions/KHR_materials_clearcoat/clearcoatRoughnessFactor",
+    pattern: /^\/materials\/(\d+)\/extensions\/KHR_materials_clearcoat\/clearcoatRoughnessFactor$/,
+    apply(tables, match, value, diagnostics) {
+      forEachMaterial(tables, Number(match[1]), diagnostics, match[0], (material) => {
+        setNumberProp(material, "clearcoatRoughness", value, diagnostics, match[0]);
+      });
+    }
+  },
+  {
+    // Linear-space, matching GLTFLoader.js's GLTFMaterialsSheenExtension
+    // (`sheenColor.setRGB(..., LinearSRGBColorSpace)`).
+    family: "/materials/*/extensions/KHR_materials_sheen/sheenColorFactor",
+    pattern: /^\/materials\/(\d+)\/extensions\/KHR_materials_sheen\/sheenColorFactor$/,
+    apply(tables, match, value, diagnostics) {
+      forEachMaterial(tables, Number(match[1]), diagnostics, match[0], (material) => {
+        setColorProp(material, "sheenColor", value, diagnostics, match[0]);
+      });
+    }
+  },
+  {
+    family: "/materials/*/extensions/KHR_materials_sheen/sheenRoughnessFactor",
+    pattern: /^\/materials\/(\d+)\/extensions\/KHR_materials_sheen\/sheenRoughnessFactor$/,
+    apply(tables, match, value, diagnostics) {
+      forEachMaterial(tables, Number(match[1]), diagnostics, match[0], (material) => {
+        setNumberProp(material, "sheenRoughness", value, diagnostics, match[0]);
+      });
+    }
+  },
+  {
+    family: "/materials/*/extensions/KHR_materials_transmission/transmissionFactor",
+    pattern: /^\/materials\/(\d+)\/extensions\/KHR_materials_transmission\/transmissionFactor$/,
+    apply(tables, match, value, diagnostics) {
+      forEachMaterial(tables, Number(match[1]), diagnostics, match[0], (material) => {
+        setNumberProp(material, "transmission", value, diagnostics, match[0]);
+      });
+    }
+  },
+  {
+    family: "/materials/*/extensions/KHR_materials_ior/ior",
+    pattern: /^\/materials\/(\d+)\/extensions\/KHR_materials_ior\/ior$/,
+    apply(tables, match, value, diagnostics) {
+      forEachMaterial(tables, Number(match[1]), diagnostics, match[0], (material) => {
+        setNumberProp(material, "ior", value, diagnostics, match[0]);
+      });
+    }
+  },
+  {
+    family: "/materials/*/extensions/KHR_materials_specular/specularFactor",
+    pattern: /^\/materials\/(\d+)\/extensions\/KHR_materials_specular\/specularFactor$/,
+    apply(tables, match, value, diagnostics) {
+      forEachMaterial(tables, Number(match[1]), diagnostics, match[0], (material) => {
+        // glTF's specularFactor -> three.js's specularINTENSITY (not
+        // "specular") — matches GLTFMaterialsSpecularExtension's
+        // `materialParams.specularIntensity = extension.specularFactor`.
+        setNumberProp(material, "specularIntensity", value, diagnostics, match[0]);
+      });
+    }
+  },
+  {
+    // Linear-space, matching GLTFMaterialsSpecularExtension's
+    // `specularColor.setRGB(..., LinearSRGBColorSpace)`.
+    family: "/materials/*/extensions/KHR_materials_specular/specularColorFactor",
+    pattern: /^\/materials\/(\d+)\/extensions\/KHR_materials_specular\/specularColorFactor$/,
+    apply(tables, match, value, diagnostics) {
+      forEachMaterial(tables, Number(match[1]), diagnostics, match[0], (material) => {
+        setColorProp(material, "specularColor", value, diagnostics, match[0]);
+      });
+    }
+  },
+
+  // --- KHR_lights_punctual (color/intensity/range/spot cone angles).
+  // Pointer paths address the ROOT lights[] array by light index (verified
+  // against the conformance corpus's own pointer/set_and_get test — its
+  // graph literally targets
+  // "/extensions/KHR_lights_punctual/lights/{lightIndex}/..."), resolved via
+  // tables.lightsByIndex (built from parser.json node extensions — see
+  // tables.ts's buildIndexTables/findLightInNodeSubtree). No showcase
+  // Model's graph drives a light pointer today (checked via the same
+  // static-graph scan this file's header describes for the must-have
+  // families), so this family is exercised by pointer-router.test.ts and the
+  // conformance subset, not yet by a real Model. ---
+  {
+    family: "/extensions/KHR_lights_punctual/lights/*/color",
+    pattern: /^\/extensions\/KHR_lights_punctual\/lights\/(\d+)\/color$/,
+    apply(tables, match, value, diagnostics) {
+      const light = lightOrNote(tables, Number(match[1]), diagnostics, match[0]);
+      if (!light) return;
+      const [r = 1, g = 1, b = 1] = toNumberArray(value);
+      light.color.setRGB(r, g, b, THREE.LinearSRGBColorSpace);
+    }
+  },
+  {
+    // Direct assignment, no unit conversion — matches GLTFLoader.js's
+    // GLTFLightsExtension._loadLight exactly
+    // (`if (lightDef.intensity !== undefined) lightNode.intensity = lightDef.intensity;`),
+    // even though three.js's own lighting model is otherwise physically
+    // based (photometric units) — GLTFLoader does not attempt a
+    // candela/lumen conversion on load, so a pointer/set shouldn't either.
+    family: "/extensions/KHR_lights_punctual/lights/*/intensity",
+    pattern: /^\/extensions\/KHR_lights_punctual\/lights\/(\d+)\/intensity$/,
+    apply(tables, match, value, diagnostics) {
+      const light = lightOrNote(tables, Number(match[1]), diagnostics, match[0]);
+      if (!light) return;
+      const [intensity = 0] = toNumberArray(value);
+      light.intensity = intensity;
+    }
+  },
+  {
+    // -> Light.distance. Only PointLight/SpotLight have a `.distance`
+    // property (DirectionalLight has none — range is meaningless for a
+    // directional light, matching the glTF spec's own "range" definition,
+    // which only applies to point/spot); duck-typed rather than assumed.
+    family: "/extensions/KHR_lights_punctual/lights/*/range",
+    pattern: /^\/extensions\/KHR_lights_punctual\/lights\/(\d+)\/range$/,
+    apply(tables, match, value, diagnostics) {
+      const light = lightOrNote(tables, Number(match[1]), diagnostics, match[0]);
+      if (!light) return;
+      if (!("distance" in light)) {
+        diagnostics.recordNote(`pointer-router: light ${match[1]} has no 'distance' (not a point/spot light?) (pointer ${match[0]})`);
+        return;
+      }
+      const [range = 0] = toNumberArray(value);
+      (light as unknown as { distance: number }).distance = range;
+    }
+  },
+  {
+    family: "/extensions/KHR_lights_punctual/lights/*/spot/innerConeAngle",
+    pattern: /^\/extensions\/KHR_lights_punctual\/lights\/(\d+)\/spot\/innerConeAngle$/,
+    apply(tables, match, value, diagnostics) {
+      const lightIndex = Number(match[1]);
+      const light = lightOrNote(tables, lightIndex, diagnostics, match[0]);
+      if (!light || !(light as unknown as { isSpotLight?: boolean }).isSpotLight) {
+        if (light) diagnostics.recordNote(`pointer-router: light ${lightIndex} is not a spot light (pointer ${match[0]})`);
+        return;
+      }
+      const [innerConeAngle = 0] = toNumberArray(value);
+      const angles = tables.setSpotConeAngles(lightIndex, { innerConeAngle });
+      applySpotConeAngles(light as unknown as { angle: number; penumbra: number }, angles);
+    }
+  },
+  {
+    family: "/extensions/KHR_lights_punctual/lights/*/spot/outerConeAngle",
+    pattern: /^\/extensions\/KHR_lights_punctual\/lights\/(\d+)\/spot\/outerConeAngle$/,
+    apply(tables, match, value, diagnostics) {
+      const lightIndex = Number(match[1]);
+      const light = lightOrNote(tables, lightIndex, diagnostics, match[0]);
+      if (!light || !(light as unknown as { isSpotLight?: boolean }).isSpotLight) {
+        if (light) diagnostics.recordNote(`pointer-router: light ${lightIndex} is not a spot light (pointer ${match[0]})`);
+        return;
+      }
+      const [outerConeAngle = Math.PI / 4] = toNumberArray(value);
+      const angles = tables.setSpotConeAngles(lightIndex, { outerConeAngle });
+      applySpotConeAngles(light as unknown as { angle: number; penumbra: number }, angles);
+    }
+  },
+
+  // --- Remaining KHR_texture_transform slots — every texture info the
+  // sibling monorepo's packages/gltf/src/index.ts's own
+  // resolveTextureInfoFromPointer covers, beyond the M1 baseColorTexture
+  // rows above (metallicRoughnessTexture, normalTexture, occlusionTexture,
+  // emissiveTexture, KHR_materials_clearcoat's 3 textures,
+  // KHR_materials_sheen's 2 textures). Generated via textureTransformRows
+  // rather than hand-repeated per row (see that helper + TEXTURE_INFO_ROUTES
+  // above ROUTER_TABLE's own declaration for the exact
+  // pointer-prefix/three.js-slot mapping each one uses). ---
+  ...TEXTURE_INFO_ROUTES.flatMap((route) => textureTransformRows(route.pointerPrefix, route.textureInfoKey, route.slots))
 ];
 
 export function applyPointer(tables: IndexTables, pointer: string, value: PointerValue, diagnostics: DiagnosticsRecorder): void {

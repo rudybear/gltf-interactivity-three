@@ -37,19 +37,37 @@ export type GLTFParserLike = {
   associations: Map<unknown, GLTFAssociation>;
 };
 
+// M4: per-light spot-cone bookkeeping. glTF's KHR_lights_punctual stores
+// innerConeAngle/outerConeAngle as two independent pointer-settable fields;
+// three.js's SpotLight only exposes their COMBINATION (`angle` ==
+// outerConeAngle, `penumbra` derived from both — see GLTFLoader.js's
+// GLTFLightsExtension._loadLight: `penumbra = 1 - innerConeAngle/outerConeAngle`).
+// A pointer/set touching just one of the two fields must not clobber the
+// other, so this table remembers both raw angles per light index (seeded
+// from the light's own GLTFLoader-applied angle/penumbra at build time) —
+// see recomputeSpotCone below for the write-side of this.
+export type SpotConeAngles = { innerConeAngle: number; outerConeAngle: number };
+
 export class IndexTables {
   readonly nodeByIndex: THREE.Object3D[] = [];
   readonly nodeIndexByObject = new Map<THREE.Object3D, number>();
   readonly materialsByIndex: THREE.Material[][] = [];
   readonly morphMeshesByNode = new Map<number, THREE.Mesh[]>();
   readonly nodeState: NodeState[] = [];
+  // KHR_lights_punctual: indexed by the LIGHT index (extensions.KHR_lights_punctual.lights[N]),
+  // not the node index — see buildIndexTables's collectLight/light-association
+  // walk below and this file's header comment on how a light Object3D relates
+  // to its owning node's Object3D under GLTFLoader.
+  readonly lightsByIndex: THREE.Light[] = [];
 
   // Populated lazily by getOrCloneTextureForWrite: the FIRST KHR_texture_transform
-  // write for a given (materialIndex, slot) clones the shared texture once and
-  // reassigns every fanout Material's slot to that clone (see that method's own
-  // comment) — subsequent writes reuse the same clone via this cache instead of
-  // re-cloning (and instead of re-walking materialsByIndex) every write.
+  // write for a given (materialIndex, textureInfoKey) clones the shared texture
+  // once and reassigns every fanout Material's slot(s) to that clone (see that
+  // method's own comment) — subsequent writes reuse the same clone via this
+  // cache instead of re-cloning (and instead of re-walking materialsByIndex)
+  // every write.
   private readonly transformTextureCache = new Map<string, THREE.Texture>();
+  private readonly spotConeAngles = new Map<number, SpotConeAngles>();
 
   setNode(index: number, object: THREE.Object3D): void {
     this.nodeByIndex[index] = object;
@@ -70,6 +88,34 @@ export class IndexTables {
     this.nodeState[index] = state;
   }
 
+  // `light` is the THREE.Light instance GLTFLoader's own KHR_lights_punctual
+  // extension created for glTF light index `index` (root
+  // extensions.KHR_lights_punctual.lights[index]) — see buildIndexTables's
+  // findLightInNodeSubtree. Seeds spotConeAngles from whatever GLTFLoader
+  // already computed (angle/penumbra), reversing its own formula, so a FIRST
+  // pointer/set touching only one of inner/outerConeAngle has a correct
+  // starting point for the other rather than silently defaulting to 0.
+  setLight(index: number, light: THREE.Light): void {
+    this.lightsByIndex[index] = light;
+    const spot = light as unknown as { isSpotLight?: boolean; angle?: number; penumbra?: number };
+    if (spot.isSpotLight) {
+      const outerConeAngle = spot.angle ?? Math.PI / 4;
+      const penumbra = spot.penumbra ?? 0;
+      const innerConeAngle = outerConeAngle > 0 ? outerConeAngle * (1 - penumbra) : 0;
+      this.spotConeAngles.set(index, { innerConeAngle, outerConeAngle });
+    }
+  }
+
+  getSpotConeAngles(index: number): SpotConeAngles {
+    return this.spotConeAngles.get(index) ?? { innerConeAngle: 0, outerConeAngle: Math.PI / 4 };
+  }
+
+  setSpotConeAngles(index: number, patch: Partial<SpotConeAngles>): SpotConeAngles {
+    const next = { ...this.getSpotConeAngles(index), ...patch };
+    this.spotConeAngles.set(index, next);
+    return next;
+  }
+
   getNodeState(index: number): NodeState {
     return this.nodeState[index] ?? { selectable: true, hoverable: true };
   }
@@ -84,18 +130,28 @@ export class IndexTables {
     this.nodeState[index] = { ...current, hoverable };
   }
 
-  // KHR_texture_transform pointer writes are scoped to a material index +
-  // texture slot (e.g. "baseColorTexture"), but three.js caches/shares actual
-  // Texture instances across every material/node that happens to reference
-  // the same image+sampler (see GLTFLoader.js's textureCache). Mutating
-  // `.offset`/`.repeat`/`.rotation` on a shared Texture in place would leak
-  // the transform onto every OTHER material/node using that same texture —
-  // so on the first transform write for a given (materialIndex, slot) we
-  // clone the texture once and repoint every fanout Material (the
+  // KHR_texture_transform pointer writes are scoped to a material index + a
+  // "texture info" (e.g. "baseColorTexture", "metallicRoughnessTexture"),
+  // but three.js caches/shares actual Texture instances across every
+  // material/node that happens to reference the same image+sampler (see
+  // GLTFLoader.js's textureCache). Mutating `.offset`/`.repeat`/`.rotation`
+  // on a shared Texture in place would leak the transform onto every OTHER
+  // material/node using that same texture — so on the first transform write
+  // for a given (materialIndex, textureInfoKey) we clone the texture once
+  // and repoint every fanout Material's listed `slots` (the
   // materialsByIndex[materialIndex] clone-array) at that one clone. Later
-  // writes to the same (materialIndex, slot) reuse the cached clone directly.
-  getOrCloneTextureForWrite(materialIndex: number, slot: "map"): THREE.Texture | undefined {
-    const key = `${materialIndex}:${slot}`;
+  // writes to the same (materialIndex, textureInfoKey) reuse the cached
+  // clone directly.
+  //
+  // `slots` is >1 entry for a texture INFO that GLTFLoader fans out across
+  // more than one three.js material property from the SAME glTF source
+  // (metallicRoughnessTexture -> both `metalnessMap` and `roughnessMap`,
+  // see GLTFLoader.js's SGMaterial/loadMaterial: two `assignTexture` calls
+  // against the one glTF textureInfo, both resolving to the same cached
+  // Texture instance) — every listed slot gets repointed at the SAME clone,
+  // not one clone each, so offset/scale/rotation stay in sync between them.
+  getOrCloneTextureForWrite(materialIndex: number, textureInfoKey: string, slots: readonly string[]): THREE.Texture | undefined {
+    const key = `${materialIndex}:${textureInfoKey}`;
     const cached = this.transformTextureCache.get(key);
     if (cached) {
       return cached;
@@ -104,16 +160,23 @@ export class IndexTables {
     if (!materials || materials.length === 0) {
       return undefined;
     }
-    const original = (materials[0] as unknown as Record<string, THREE.Texture | null>)[slot];
+    const firstMaterial = materials[0] as unknown as Record<string, THREE.Texture | null>;
+    const original = slots.map((slot) => firstMaterial[slot]).find((texture): texture is THREE.Texture => Boolean(texture));
     if (!original) {
       return undefined;
     }
     const clone = original.clone();
     clone.needsUpdate = true;
     for (const material of materials) {
-      const materialWithSlot = material as unknown as Record<string, THREE.Texture | null>;
-      if (materialWithSlot[slot] === original) {
-        materialWithSlot[slot] = clone;
+      const materialWithSlots = material as unknown as Record<string, THREE.Texture | null>;
+      let touched = false;
+      for (const slot of slots) {
+        if (materialWithSlots[slot] === original) {
+          materialWithSlots[slot] = clone;
+          touched = true;
+        }
+      }
+      if (touched) {
         material.needsUpdate = true;
       }
     }
@@ -145,6 +208,32 @@ function collectMorphMeshes(root: THREE.Object3D, nodeIndexByObject: Map<THREE.O
   };
   visit(root, true);
   return meshes;
+}
+
+// Finds the THREE.Light GLTFLoader attached for `nodeRoot`'s own
+// KHR_lights_punctual node extension, without wandering into a CHILD node's
+// own subtree (same boundary rule as collectMorphMeshes above). Per
+// GLTFLoader.js's GLTFParser.loadNode: when a node's ONLY attachment is a
+// light (no mesh/camera on the same node), the light Object3D itself BECOMES
+// the node's Object3D (`node = objects[0]`) rather than being added as a
+// child — so `nodeRoot` may itself be the light. Otherwise (a node with a
+// light plus something else — a Group fanout) the light is a direct child.
+// Either way we never need to search past one level, since GLTFLoader never
+// attaches more than one light per node (a node's KHR_lights_punctual
+// extension has exactly one `light` index).
+function findLightInNodeSubtree(nodeRoot: THREE.Object3D, nodeIndexByObject: Map<THREE.Object3D, number>): THREE.Light | undefined {
+  if ((nodeRoot as unknown as { isLight?: boolean }).isLight) {
+    return nodeRoot as unknown as THREE.Light;
+  }
+  for (const child of nodeRoot.children) {
+    if (nodeIndexByObject.has(child)) {
+      continue; // a different glTF node's own root — not part of this node's fanout
+    }
+    if ((child as unknown as { isLight?: boolean }).isLight) {
+      return child as unknown as THREE.Light;
+    }
+  }
+  return undefined;
 }
 
 // Builds an IndexTables from a just-parsed GLTFLoader scene. `scene` is the
@@ -186,6 +275,29 @@ export function buildIndexTables(parser: GLTFParserLike, scene: THREE.Object3D):
   }
 
   const nodeDefs: any[] = Array.isArray(parser.json?.nodes) ? parser.json.nodes : [];
+
+  // KHR_lights_punctual: `lightByIndex` is keyed by the LIGHT index (the
+  // pointer family this repo routes — /extensions/KHR_lights_punctual/lights/{N}/...
+  // — addresses the root lights[] array, not a node), read straight from
+  // parser.json's own node extensions rather than parser.associations (three's
+  // GLTFLightsExtension does not register a `{lights: N}` association entry
+  // for the Light objects it creates — confirmed by reading GLTFLoader.js's
+  // GLTFLightsExtension source — so this is a deliberate JSON-walk instead of
+  // an association-table lookup, unlike every other table above).
+  nodeDefs.forEach((nodeDef, nodeIndex) => {
+    const lightIndex = nodeDef?.extensions?.KHR_lights_punctual?.light;
+    if (typeof lightIndex !== "number") {
+      return;
+    }
+    const nodeObject = tables.nodeByIndex[nodeIndex];
+    if (!nodeObject) {
+      return;
+    }
+    const light = findLightInNodeSubtree(nodeObject, tables.nodeIndexByObject);
+    if (light) {
+      tables.setLight(lightIndex, light);
+    }
+  });
   nodeDefs.forEach((nodeDef, index) => {
     const selectable = nodeDef?.extensions?.KHR_node_selectability?.selectable;
     const hoverable = nodeDef?.extensions?.KHR_node_hoverability?.hoverable;

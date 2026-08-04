@@ -18,6 +18,13 @@
 // -> host.select() it -> tick 2s -> assert a material color actually
 // changed) used by scripts/demo-smoke.mjs so CI can prove the demo's
 // GLB->host->pointer-write pipeline works without ever touching a GPU.
+//
+// M4 additions: runInteractionTest() (UserInteractions/eventOnSelect,
+// eventOnHover — see judgeInteractionTest's own header for why these need a
+// local fork of judgeTest rather than judgeTest itself) and perfFlocking()
+// (the Flocking showcase Model's avg host.tick() cost over a 10-simulated-
+// second window, driven by scripts/perf-flocking.mjs — see that script and
+// INTEGRATION-NOTES.md's Flocking perf note).
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import type { Value } from "@gltfi/kernel";
@@ -29,6 +36,7 @@ import {
   type UnknownPointerEntry
 } from "@gltfi/three-adapter";
 import { judgeTest, type EngineLike as ProtocolEngineLike, type TestJson, type TestResult } from "../../../tests/conformance/protocol.js";
+import { MODELS } from "./models.js";
 
 export type ConformanceRunResult = {
   ok: boolean;
@@ -40,6 +48,16 @@ export type SmokeResult = {
   ok: boolean;
   message: string;
   consoleErrors: string[];
+};
+
+export type PerfResult = {
+  ok: boolean;
+  message: string;
+  ticks: number;
+  avgTickMs: number;
+  minTickMs: number;
+  maxTickMs: number;
+  totalWallMs: number;
 };
 
 type ParsedGltf = {
@@ -90,6 +108,22 @@ function toProtocolEngine(engine: ReturnType<typeof engineLikeFromHost>): Protoc
   };
 }
 
+// Shared by runTest/runInteractionTest/perfFlocking: fresh GLTFLoader (no
+// shared cache across calls) -> registerInteractivity -> parse -> real
+// ThreeInteractivityHost over the real parsed scene/tables.
+async function buildHostFromGlbBuffer(glbBuffer: ArrayBuffer): Promise<{ host: ThreeInteractivityHost; gltf: ParsedGltf }> {
+  const loader = new GLTFLoader();
+  registerInteractivity(loader);
+  const gltf = await parseGltf(loader, glbBuffer);
+  const host = new ThreeInteractivityHost({
+    gltf: gltf.parser.json,
+    parser: gltf.parser,
+    scene: gltf.scene,
+    glbBuffer
+  });
+  return { host, gltf };
+}
+
 // Decodes+parses `glbB64` once, builds ONE fresh ThreeInteractivityHost, and
 // judges `testJsonString` against it. `judgeTest`'s `makeEngine` callback is
 // invoked once per `testJson.tests[]` entry — every test-Json file in the
@@ -105,19 +139,129 @@ export async function runTest(glbB64: string, testJsonString: string): Promise<C
   const glbBuffer = base64ToArrayBuffer(glbB64);
   const testJson = JSON.parse(testJsonString) as TestJson;
 
-  const loader = new GLTFLoader(); // fresh loader per test call — no shared cache across tests
-  registerInteractivity(loader);
-  const gltf = await parseGltf(loader, glbBuffer);
-
-  const host = new ThreeInteractivityHost({
-    gltf: gltf.parser.json,
-    parser: gltf.parser,
-    scene: gltf.scene,
-    glbBuffer
-  });
+  const { host, gltf } = await buildHostFromGlbBuffer(glbBuffer);
 
   const makeEngine = () => toProtocolEngine(engineLikeFromHost(host, gltf.parser.json));
   const result: TestResult = judgeTest(makeEngine, testJson);
+
+  return {
+    ok: result.ok,
+    failures: result.failures,
+    unhandledPointers: [...host.diagnostics().unknownPointers]
+  };
+}
+
+// M4 stretch: UserInteractions/eventOnSelect + UserInteractions/eventOnHover
+// — the KHR_node_selectability/hoverability event tests, structurally
+// excluded from test-index.json/mathtests-index.json because they need a
+// synthesized user gesture (see tests/conformance/EXCLUSIONS.md's
+// "UserInteractions/" section and the corpus's own
+// Tests/Interactivity/UserInteractions/README.md, "How to run these
+// automatically" — this function follows that README's suggested flow
+// almost verbatim).
+//
+// `judgeTest` (protocol.ts) cannot drive these: its EngineLike protocol has
+// no "select"/"hover" hook at all, and even if it did, judgeTest's own
+// per-test loop has no concept of "do X at some point before the deadline."
+// Rather than editing the vendored protocol.ts (breaking its verbatim-
+// upstream provenance guarantee — see that file's own header), this is a
+// deliberate LOCAL FORK of judgeTest's body with one insertion point added:
+// right after `engine.start()`, before the duration/advance loop, every
+// `requiredInteractions` entry with `expectation: "mustFire"` gets
+// synthesized via the REAL host (not the EngineLike wrapper — `select`/
+// `hover` aren't part of that protocol at all) — a `select` for
+// event/onSelect targets, a hover-in-then-out pair for event/onHoverIn +
+// event/onHoverOut targets (both events need to fire within the graph's own
+// ~20s internal window, so hovering "in" and immediately back "out" gives
+// both the earliest possible chance to fire — see this repo's own graph
+// dump notes for why: the corpus's flow/setDelay(20) branch is what
+// actually checks whether the interaction happened, so any earlier moment
+// works). `mustNotFire` targets get no action at all, per the corpus
+// README's own instruction ("just don't touch them").
+//
+// `select` passes a REAL (finite) rayOrigin, not the default NaN triple
+// `ThreeInteractivityHost.select` otherwise falls back to — the
+// eventOnSelect oracle has its own subtest asserting
+// `event/onSelect`'s `selectionRayOrigin` output socket came out fully
+// finite (`math/isNaN` on each component, OR'd, expected `false` — i.e. "no
+// component is NaN"), modeling a real pointer/controller gesture that DOES
+// have a 3D ray behind it. Found by tracing that subtest's graph nodes by
+// hand (packages/runtime/src/interpreter.ts's own event/onSelect socket
+// handling confirms `selectionRayOrigin` is a verbatim echo of whatever
+// `SceneAdapter`'s selection call provided) after this function's first
+// version passed no rayOrigin at all and failed that one subtest.
+export type RequiredInteraction = {
+  type: "select" | "hover";
+  expectation: "mustFire" | "mustNotFire";
+  targetNodeId: number;
+};
+
+type UserInteractionTestJson = TestJson & {
+  tests: Array<TestJson["tests"][number] & { requiredInteractions?: RequiredInteraction[] }>;
+};
+
+function judgeInteractionTest(host: ThreeInteractivityHost, engine: ProtocolEngineLike, testJson: UserInteractionTestJson): TestResult {
+  const failures: string[] = [];
+  for (const test of testJson.tests) {
+    engine.start();
+
+    for (const interaction of test.requiredInteractions ?? []) {
+      if (interaction.expectation !== "mustFire") {
+        continue;
+      }
+      if (interaction.type === "select") {
+        host.select(interaction.targetNodeId, [0, 0, 0], [0, 0, 5]);
+      } else {
+        host.hover(interaction.targetNodeId, [0, 0, 0]); // event/onHoverIn
+        host.hover(-1); // immediately move off again -> event/onHoverOut
+      }
+    }
+
+    // Duration/advance/subTest logic below is an intentional line-for-line
+    // copy of protocol.ts's judgeTest body (see that file for the
+    // authoritative version) — kept in sync by hand since this is a fork,
+    // not a wrapper; the only functional difference from judgeTest is the
+    // interaction-synthesis block above.
+    let duration = 0;
+    for (const sent of engine.sentEvents) {
+      const d = sent.payload[3];
+      if (Number.isFinite(d)) {
+        duration = Math.max(duration, d);
+      }
+    }
+    for (const d of engine.eventDefaults) {
+      if (d !== undefined && Number.isFinite(d)) {
+        duration = Math.max(duration, d);
+      }
+    }
+
+    const deadline = duration + 0.25;
+    const step = 1 / 60;
+    while (engine.time < deadline) {
+      engine.advance(step);
+    }
+
+    for (const subTest of test.subTests) {
+      const passedVar = engine.getVariableByIndex(subTest.successResultVarId);
+      const passed = passedVar ? Boolean((passedVar.data as unknown[])[0]) : false;
+      if (!passed) {
+        const value = engine.getVariableByIndex(subTest.resultVarId);
+        failures.push(
+          `${test.name} :: ${subTest.name} expected ${JSON.stringify(subTest.expectedResultValue)} got ${JSON.stringify(value?.data ?? null)}`
+        );
+      }
+    }
+  }
+  return { ok: failures.length === 0, failures };
+}
+
+export async function runInteractionTest(glbB64: string, testJsonString: string): Promise<ConformanceRunResult> {
+  const glbBuffer = base64ToArrayBuffer(glbB64);
+  const testJson = JSON.parse(testJsonString) as UserInteractionTestJson;
+
+  const { host, gltf } = await buildHostFromGlbBuffer(glbBuffer);
+  const engine = toProtocolEngine(engineLikeFromHost(host, gltf.parser.json));
+  const result = judgeInteractionTest(host, engine, testJson);
 
   return {
     ok: result.ok,
@@ -230,15 +374,141 @@ export async function smokeTrafficLight(): Promise<SmokeResult> {
   }
 }
 
+// M4: Flocking perf note (INTEGRATION-NOTES.md + README) — measures
+// host.tick()'s real (wall-clock) cost over a 600-tick / 10-simulated-second
+// window at a fixed 1/60s step, IN THE HEADLESS PAGE (no renderer, no rAF —
+// same renderer-less discipline as the rest of this file), driven by
+// scripts/perf-flocking.mjs. Flocking is the corpus's densest showcase
+// Model (1709 KHR_interactivity graph nodes per the plan/INTEGRATION-NOTES —
+// by far the most pointer-write volume per tick of the 13 showcase Models),
+// making it this repo's own stress test for the pointer-router's per-frame
+// write cost. The timed span (`host.tick(dt)` + `host.consumeDirty()`)
+// matches apps/demo/src/gallery.ts's own rAF-loop measurement exactly, so
+// this number is directly comparable to the gallery overlay's live
+// "tick() avg" readout — just headless and over a fixed, reproducible
+// window instead of whatever the render loop's actual frame timing happens
+// to be.
+export async function perfFlocking(): Promise<PerfResult> {
+  const response = await fetch("/models/Flocking.glb");
+  if (!response.ok) {
+    return { ok: false, message: `fetch /models/Flocking.glb failed: ${response.status}`, ticks: 0, avgTickMs: 0, minTickMs: 0, maxTickMs: 0, totalWallMs: 0 };
+  }
+  const glbBuffer = await response.arrayBuffer();
+  const { host } = await buildHostFromGlbBuffer(glbBuffer);
+
+  host.start();
+
+  const STEP = 1 / 60;
+  const SIMULATED_SECONDS = 10;
+  const totalTicks = Math.round(SIMULATED_SECONDS / STEP); // 600
+
+  // A few warm-up ticks first (JIT/inline-cache warmup, first-write clone
+  // allocations in tables.ts's getOrCloneTextureForWrite, etc.) so the
+  // measured window reflects steady-state cost, not one-time setup —
+  // excluded from the average, matching how a real render loop's first
+  // couple of frames are never representative either.
+  for (let i = 0; i < 10; i += 1) {
+    host.tick(STEP);
+    host.consumeDirty();
+  }
+
+  let totalWallMs = 0;
+  let minTickMs = Infinity;
+  let maxTickMs = 0;
+  for (let i = 0; i < totalTicks; i += 1) {
+    const t0 = performance.now();
+    host.tick(STEP);
+    host.consumeDirty();
+    const elapsed = performance.now() - t0;
+    totalWallMs += elapsed;
+    minTickMs = Math.min(minTickMs, elapsed);
+    maxTickMs = Math.max(maxTickMs, elapsed);
+  }
+
+  const avgTickMs = totalWallMs / totalTicks;
+  return {
+    ok: true,
+    message: `${totalTicks} ticks (${SIMULATED_SECONDS}s simulated @ 1/60s step) over Flocking.glb`,
+    ticks: totalTicks,
+    avgTickMs,
+    minTickMs,
+    maxTickMs,
+    totalWallMs
+  };
+}
+
+export type ModelSweepEntry = {
+  id: string;
+  ok: boolean;
+  message: string;
+  unhandledPointers: UnknownPointerEntry[];
+};
+
+// M4 item 1's "all-13-Models sweep": renderer-less counterpart to A6's
+// M2-era ad hoc puppeteer gallery-mode sweep (see INTEGRATION-NOTES.md's A6
+// finding, which flagged its own one-off nature as "worth turning into an
+// actual CI-checked assertion in M4" — this is that). Loads every showcase
+// Model from `./models.js`'s canonical MODELS list (same id/file mapping
+// the gallery dropdown uses, so this can't silently drift from what a user
+// actually sees), starts each one's host, ticks 3 simulated seconds (long
+// enough for every showcase graph's own onStart-triggered pointer bursts to
+// have run at least once; several Models — Calculator, TrafficLight —
+// otherwise only write pointers in response to a click this sweep never
+// synthesizes, so their own onStart-only diagnostics are what's captured
+// here, not their full interactive surface), and collects
+// `host.diagnostics().unknownPointers` per model — driven by
+// scripts/pointer-sweep.mjs, recorded in INTEGRATION-NOTES.md/README.md.
+export async function sweepUnhandledPointers(): Promise<ModelSweepEntry[]> {
+  const results: ModelSweepEntry[] = [];
+  for (const model of MODELS) {
+    try {
+      const response = await fetch(model.file);
+      if (!response.ok) {
+        results.push({ id: model.id, ok: false, message: `fetch ${model.file} failed: ${response.status}`, unhandledPointers: [] });
+        continue;
+      }
+      const glbBuffer = await response.arrayBuffer();
+      const { host } = await buildHostFromGlbBuffer(glbBuffer);
+      host.start();
+      const STEP = 1 / 60;
+      for (let elapsed = 0; elapsed < 3; elapsed += STEP) {
+        host.tick(STEP);
+      }
+      results.push({ id: model.id, ok: true, message: "loaded + ticked 3s", unhandledPointers: [...host.diagnostics().unknownPointers] });
+    } catch (error) {
+      results.push({
+        id: model.id,
+        ok: false,
+        message: error instanceof Error ? (error.stack ?? error.message) : String(error),
+        unhandledPointers: []
+      });
+    }
+  }
+  return results;
+}
+
 export function initConformanceMode(root: HTMLElement): void {
   root.innerHTML = `
     <div class="conformance-shell">
-      <div>?conformance=1 mode active.<br />window.__conformance.runTest(glbBase64, testJsonString) / .smokeTrafficLight() are ready.</div>
+      <div>?conformance=1 mode active.<br />window.__conformance.{runTest, runInteractionTest, smokeTrafficLight, perfFlocking, sweepUnhandledPointers} are ready.</div>
     </div>
   `;
 
-  (window as unknown as { __conformance: { runTest: typeof runTest; smokeTrafficLight: typeof smokeTrafficLight } }).__conformance = {
+  (
+    window as unknown as {
+      __conformance: {
+        runTest: typeof runTest;
+        runInteractionTest: typeof runInteractionTest;
+        smokeTrafficLight: typeof smokeTrafficLight;
+        perfFlocking: typeof perfFlocking;
+        sweepUnhandledPointers: typeof sweepUnhandledPointers;
+      };
+    }
+  ).__conformance = {
     runTest,
-    smokeTrafficLight
+    runInteractionTest,
+    smokeTrafficLight,
+    perfFlocking,
+    sweepUnhandledPointers
   };
 }

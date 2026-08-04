@@ -74,3 +74,21 @@ jobs:
       - run: pnpm conformance
         env:
           CHROME_PATH: ${{ steps.setup-chrome.outputs.chrome-path }}
+
+      # M4: all-13-Models unhandled-pointer sweep (see INTEGRATION-NOTES.md's
+      # A6/verdict — this is the CI-checked replacement for what used to be
+      # an ad hoc, not-checked-in puppeteer sweep). Fails the build if any
+      # showcase Model produces a nonzero unhandled-pointer count.
+      - run: pnpm pointer:sweep
+        env:
+          CHROME_PATH: ${{ steps.setup-chrome.outputs.chrome-path }}
+
+      # M4: Flocking tick-cost measurement (INTEGRATION-NOTES.md's Flocking
+      # perf note). Informational on this runner's hardware — the script
+      # itself only fails on a load/console error, not on the timing number
+      # (CI runner speed varies too much for a hard ms threshold to be a
+      # meaningful gate), so this step's log output is the artifact, not a
+      # pass/fail signal beyond "did it run at all."
+      - run: pnpm perf:flocking
+        env:
+          CHROME_PATH: ${{ steps.setup-chrome.outputs.chrome-path }}
