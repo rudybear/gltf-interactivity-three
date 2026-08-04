@@ -26,7 +26,13 @@ export const MODELS: ModelDef[] = [
   { id: "SnailRace", label: "Snail Race", file: "/models/SnailRace.glb" },
   { id: "Sundial", label: "Sundial", file: "/models/Sundial.glb" },
   { id: "TrafficLight", label: "Traffic Light", file: "/models/TrafficLight.glb" },
-  { id: "WhackAMole", label: "Whack-A-Mole", file: "/models/WhackAMole.glb" }
+  { id: "WhackAMole", label: "Whack-A-Mole", file: "/models/WhackAMole.glb" },
+  // Not part of the official showcase corpus above (so `pnpm sync:models`
+  // never touches it) — the release build of the sibling gltf-interactivity-
+  // game repo's racer, copied in manually from its dist/r4.glb. Same
+  // gitignored public/models/ convention as every entry above; re-copy
+  // after that repo's `pnpm release` produces a new dist/r4.glb.
+  { id: "r4-racer", label: "R4 Racer (game)", file: "/models/R4Racer.glb" }
 ];
 
 export const DEFAULT_MODEL_ID = "TrafficLight";
