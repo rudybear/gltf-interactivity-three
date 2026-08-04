@@ -1,0 +1,7 @@
+node_modules/
+dist/
+external/
+reports/
+*.tgz.extracted/
+.DS_Store
+*.log

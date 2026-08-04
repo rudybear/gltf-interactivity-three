@@ -1,0 +1,35 @@
+{
+  "name": "@gltfi/three-adapter",
+  "version": "0.0.1",
+  "description": "three.js host adapter for the @gltfi KHR_interactivity interpreter runtime.",
+  "license": "MIT",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p .",
+    "clean": "rm -rf dist"
+  },
+  "dependencies": {
+    "@gltfi/kernel": "0.0.1",
+    "@gltfi/runtime": "0.0.1"
+  },
+  "peerDependencies": {
+    "three": ">=0.180.0"
+  },
+  "devDependencies": {
+    "@types/three": "0.185.3",
+    "three": "0.185.0",
+    "typescript": "^5.7.2",
+    "vitest": "^2.1.8"
+  }
+}

@@ -1,0 +1,40 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # No `version:` input — the repo's package.json "packageManager" field
+      # (pnpm@11.18.0) governs which pnpm gets installed.
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      # Fixed cache key for now (M0/M1 scope): the corpus is pinned to
+      # whatever `git clone --depth 1` grabs at cache-miss time and then
+      # reused indefinitely. Revisit once M3's conformance subset needs a
+      # specific corpus revision (bump the key, or key on a recorded commit
+      # SHA, at that point).
+      - uses: actions/cache@v4
+        with:
+          path: external/glTF-Test-Assets-Interactivity
+          key: gltf-test-assets-interactivity-corpus-v1
+
+      - run: pnpm install
+      - run: pnpm fetch:assets
+      - run: pnpm build
+      - run: pnpm test
+      - run: pnpm smoke
