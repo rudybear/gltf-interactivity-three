@@ -16,7 +16,8 @@
     "sync:models": "node scripts/sync-demo-models.mjs",
     "demo": "pnpm --filter @gltfi/demo run dev",
     "demo:build": "pnpm --filter @gltfi/demo run build",
-    "demo:smoke": "node scripts/demo-smoke.mjs"
+    "demo:smoke": "node scripts/demo-smoke.mjs",
+    "conformance": "node tests/conformance/run.mjs"
   },
   "devDependencies": {
     "@gltfi/kernel": "0.0.1",

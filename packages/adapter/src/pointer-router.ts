@@ -143,6 +143,34 @@ const ROUTER_TABLE: RouterRow[] = [
     }
   },
   {
+    // Single-index morph-weight write (M3 conformance-gate finding: the
+    // KHR_interactivity corpus's pointer/get_set_morphtargets test issues
+    // "/nodes/N/weights/I" pointer-sets, not only the whole-array
+    // "/nodes/N/weights" form the row above handles — the interpreter's own
+    // setPointerValue supports both index-qualified and whole-array writes
+    // against the same node.weights slot. Without this row those single-
+    // index writes silently fell through to the unknown-pointer diagnostic
+    // and never reached morphTargetInfluences, even though the plan's M1
+    // scope explicitly claims weights as a must-have, working family.
+    family: "/nodes/*/weights/*",
+    pattern: /^\/nodes\/(\d+)\/weights\/(\d+)$/,
+    apply(tables, match, value, diagnostics) {
+      const nodeIndex = Number(match[1]);
+      const weightIndex = Number(match[2]);
+      const meshes = tables.morphMeshesByNode.get(nodeIndex);
+      if (!meshes || meshes.length === 0) {
+        diagnostics.recordNote(`pointer-router: no morph meshes for node index ${nodeIndex} (pointer ${match[0]})`);
+        return;
+      }
+      const [weight = 0] = toNumberArray(value);
+      for (const mesh of meshes) {
+        const influences = mesh.morphTargetInfluences;
+        if (!influences || weightIndex >= influences.length) continue;
+        influences[weightIndex] = weight;
+      }
+    }
+  },
+  {
     // KHR_node_visibility maps 1:1 onto Object3D.visible (three.js already
     // skips an invisible object's whole subtree during render/raycast, which
     // is exactly KHR_node_visibility's inherited semantics).

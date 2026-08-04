@@ -56,3 +56,21 @@ jobs:
       - run: pnpm demo:smoke
         env:
           CHROME_PATH: ${{ steps.setup-chrome.outputs.chrome-path }}
+
+      # M3 (conformance gate): the headline "adapter preserves conformance"
+      # proof. Reuses the apps/demo/dist build from `pnpm demo:build` above
+      # (tests/conformance/run.mjs only rebuilds if dist/ is missing or
+      # --build is passed, so this step does not rebuild) and the same
+      # setup-chrome CHROME_PATH the demo:smoke step uses. Drives
+      # window.__conformance.runTest() (apps/demo/src/conformance.ts) once
+      # per test named in tests/conformance/subset.json — 86 of the 145
+      # corpus tests (all non-math + a representative math sample; see
+      # tests/conformance/EXCLUSIONS.md for what's left out and why) —
+      # against a real GLTFLoader.parse -> ThreeInteractivityHost ->
+      # ThreeSceneAdapter pipeline, in-page, via the verbatim-copied judge
+      # (tests/conformance/protocol.ts). Fails the build on any unexpected
+      # failure or any expected-failure (tests/conformance/expected-failures.json)
+      # that unexpectedly starts passing.
+      - run: pnpm conformance
+        env:
+          CHROME_PATH: ${{ steps.setup-chrome.outputs.chrome-path }}

@@ -139,6 +139,23 @@ describe("pointer-router: /nodes/N/weights (morph Group fanout)", () => {
     applyPointer(tables, "/nodes/1/weights", [1], diagnostics);
     expect(diagnostics.snapshot().notes.some((note) => note.includes("no morph meshes"))).toBe(true);
   });
+
+  it("/nodes/N/weights/I writes a single influence index without touching the rest of the array", () => {
+    const group = new THREE.Group();
+    const meshA = makeMorphMesh(3);
+    group.add(meshA);
+    meshA.morphTargetInfluences = [0.1, 0.2, 0.3];
+
+    const tables = new IndexTables();
+    tables.setNode(9, group);
+    tables.setMorphMeshes(9, [meshA]);
+    const diagnostics = new DiagnosticsRecorder();
+
+    applyPointer(tables, "/nodes/9/weights/1", 0.9, diagnostics);
+
+    expect(meshA.morphTargetInfluences).toEqual([0.1, 0.9, 0.3]);
+    expect(diagnostics.snapshot().unknownPointers).toHaveLength(0);
+  });
 });
 
 describe("pointer-router: baseColorFactor (clone-array fanout, linear color, opacity, one-time transparent flip)", () => {
