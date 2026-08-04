@@ -149,7 +149,7 @@ async function main() {
     browser = await puppeteer.launch({
       executablePath: chrome,
       headless: true,
-      args: ["--window-size=1280,800"]
+      args: ["--window-size=1280,800", "--no-sandbox", "--disable-dev-shm-usage", "--disable-gpu"]
     });
 
     const page = await browser.newPage();
