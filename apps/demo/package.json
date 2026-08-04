@@ -1,0 +1,21 @@
+{
+  "name": "@gltfi/demo",
+  "private": true,
+  "version": "0.0.1",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc && vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@gltfi/kernel": "0.0.1",
+    "@gltfi/three-adapter": "workspace:*",
+    "three": "0.185.0"
+  },
+  "devDependencies": {
+    "@types/three": "0.185.3",
+    "typescript": "^5.7.2",
+    "vite": "^8.2.0"
+  }
+}

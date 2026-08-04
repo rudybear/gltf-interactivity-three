@@ -1,0 +1,31 @@
+{
+  "compilerOptions": {
+    "target": "es2023",
+    "module": "esnext",
+    "lib": ["ES2023", "DOM"],
+    "types": ["vite/client"],
+    "allowArbitraryExtensions": true,
+    "skipLibCheck": true,
+
+    /* Bundler mode */
+    "moduleResolution": "bundler",
+    "allowImportingTsExtensions": true,
+    "verbatimModuleSyntax": true,
+    "moduleDetection": "force",
+    "noEmit": true,
+
+    /* Linting */
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "erasableSyntaxOnly": true,
+    "noFallthroughCasesInSwitch": true,
+    "strict": true
+  },
+  // "src" seeds the program's root files; tests/conformance/protocol.ts
+  // (imported by src/conformance.ts, three levels up at the repo root — see
+  // that file's own header) still gets type-checked as part of this program
+  // because TS pulls in whatever an included file imports, regardless of
+  // whether the imported file's own path matches "include".
+  "include": ["src"]
+}
+

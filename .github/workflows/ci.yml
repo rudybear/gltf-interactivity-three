@@ -38,3 +38,21 @@ jobs:
       - run: pnpm build
       - run: pnpm test
       - run: pnpm smoke
+
+      # M2 (demo app): sync the showcase-Model GLBs the gallery/conformance
+      # pages fetch at runtime, typecheck+build apps/demo standalone (already
+      # covered by `pnpm build` above via the --filter=./apps/* addition, but
+      # kept as its own step for a clearer failure signal), then run the
+      # puppeteer smoke test — renderer-less (window.__conformance.smokeTrafficLight(),
+      # see apps/demo/src/conformance.ts), so it does NOT depend on this
+      # runner having a real/software GPU the way a rendered screenshot smoke
+      # test would (see the sibling monorepo's scripts/render-verify.mjs for
+      # that failure mode's writeup).
+      - uses: browser-actions/setup-chrome@v1
+        id: setup-chrome
+
+      - run: pnpm sync:models
+      - run: pnpm demo:build
+      - run: pnpm demo:smoke
+        env:
+          CHROME_PATH: ${{ steps.setup-chrome.outputs.chrome-path }}
