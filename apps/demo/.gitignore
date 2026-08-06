@@ -14,8 +14,11 @@ dist-ssr
 
 # Populated by `pnpm sync:models` (scripts/sync-demo-models.mjs) from the
 # fetched corpus (external/, itself gitignored at the repo root) — not
-# checked in.
-public/models/
+# checked in. Exception: R4Racer.glb is OUR asset (built by the
+# gltf-interactivity-game repo, ~100KB), not part of the fetched corpus,
+# so it IS tracked — CI has nowhere to fetch it from otherwise.
+public/models/*
+!public/models/R4Racer.glb
 
 # Editor directories and files
 .vscode/*
