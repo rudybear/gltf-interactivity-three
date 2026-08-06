@@ -7,7 +7,6 @@ settings:
 overrides:
   '@gltfi/kernel': file:vendor/gltfi-kernel-0.0.1.tgz
   '@gltfi/runtime': file:vendor/gltfi-runtime-0.0.1.tgz
-  '@gltfi/gltf': file:vendor/gltfi-gltf-0.0.1.tgz
 
 importers:
 
@@ -228,16 +227,12 @@ packages:
     cpu: [x64]
     os: [win32]
 
-  '@gltfi/gltf@file:vendor/gltfi-gltf-0.0.1.tgz':
-    resolution: {integrity: sha512-+5s6Z32n3L5Wh8cVMTKkUCp44Lzo7Y+WF2/QlnH+lftTs23FR0cbtMjMDb4xL+jGQXTzuHOZVyzY48IcwRsdGg==, tarball: file:vendor/gltfi-gltf-0.0.1.tgz}
-    version: 0.0.1
-
   '@gltfi/kernel@file:vendor/gltfi-kernel-0.0.1.tgz':
-    resolution: {integrity: sha512-plgw3cGjGYtoPukOnnIAjCN72l0y2wE/ml2saWRAFkr5XWuK0GMz9KxF5ran4cqKc08L51GNvF6C4Xz2SAUA1w==, tarball: file:vendor/gltfi-kernel-0.0.1.tgz}
+    resolution: {integrity: sha512-TIa9LzCUlvkeRNKaWMKiq2A2YGgeN2XC5FfK6H9hV8cOac7hhc6TEg+7cGgctz9PUm5ergX85tQ7k9HSogEHUQ==, tarball: file:vendor/gltfi-kernel-0.0.1.tgz}
     version: 0.0.1
 
   '@gltfi/runtime@file:vendor/gltfi-runtime-0.0.1.tgz':
-    resolution: {integrity: sha512-yqxlrxbZTZtgbaqgYUcvik3azUAehkl8+VBjCRCEzFXLQ87n+uWtBAU6T8h3Gea558odEclP3PoBn47+3mEKHQ==, tarball: file:vendor/gltfi-runtime-0.0.1.tgz}
+    resolution: {integrity: sha512-hAYrTtMmcx2gJ+RzMzCoiNA+oGYp/8HX/lzEzJ4+M5Cp0oUPpY9XLru+JzSRHENcKvM9nGYUgWtbn+BQkfTdCA==, tarball: file:vendor/gltfi-runtime-0.0.1.tgz}
     version: 0.0.1
 
   '@jridgewell/sourcemap-codec@1.5.5':
@@ -1085,15 +1080,10 @@ snapshots:
   '@esbuild/win32-x64@0.21.5':
     optional: true
 
-  '@gltfi/gltf@file:vendor/gltfi-gltf-0.0.1.tgz':
-    dependencies:
-      '@gltfi/kernel': file:vendor/gltfi-kernel-0.0.1.tgz
-
   '@gltfi/kernel@file:vendor/gltfi-kernel-0.0.1.tgz': {}
 
   '@gltfi/runtime@file:vendor/gltfi-runtime-0.0.1.tgz':
     dependencies:
-      '@gltfi/gltf': file:vendor/gltfi-gltf-0.0.1.tgz
       '@gltfi/kernel': file:vendor/gltfi-kernel-0.0.1.tgz
 
   '@jridgewell/sourcemap-codec@1.5.5': {}

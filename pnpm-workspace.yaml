@@ -8,4 +8,3 @@ allowBuilds:
 overrides:
   "@gltfi/kernel": "file:vendor/gltfi-kernel-0.0.1.tgz"
   "@gltfi/runtime": "file:vendor/gltfi-runtime-0.0.1.tgz"
-  "@gltfi/gltf": "file:vendor/gltfi-gltf-0.0.1.tgz"

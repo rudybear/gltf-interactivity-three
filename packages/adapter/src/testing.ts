@@ -1,24 +1,30 @@
 // engineLikeFromHost(host, gltfJson): adapts a ThreeInteractivityHost to the
 // EngineLike shape the KHR_interactivity conformance judge protocol drives
 // (packages/conformance/src/protocol.ts's judgeTest, and this repo's own
-// eventual tests/conformance/ runner — M3). Mirrors
-// packages/conformance/src/interp-adapter.ts's interpEngineFromRuntime
-// field-for-field (see that file — READ IT — for the authoritative mapping
-// this ports), with one extra wrinkle noted below.
+// tests/conformance/ runner — M3).
 //
-// interp-adapter.ts wraps a bare RuntimeGraph (the interpreter's own
-// internal state object), so `runtime.eventPayloads` is a single, direct
-// property access. This file wraps a ThreeInteractivityHost, which wraps an
-// InteractivityRuntime instance (packages/runtime/src/host.ts's own
-// hover/select/dirty-tracking class — itself deliberately narrow-surfaced,
-// exposing only getVariable/variableCount/time publicly), which in turn
-// privately wraps the RuntimeGraph. So this file's reach costs TWO `as any`
-// hops instead of interp-adapter.ts's one: first to ThreeInteractivityHost's
-// own private `runtime` field (an InteractivityRuntime instance — F2 in
-// INTEGRATION-NOTES.md), then to THAT instance's own private `runtime`
-// field (the RuntimeGraph). Both hops are logged there as a compounding
-// finding beyond F1-F8: layering a host wrapper on top of InteractivityRuntime
-// doubles this particular friction rather than just inheriting it once.
+// F2 (see INTEGRATION-NOTES.md) used to make this a two-`as any`-hop reach:
+// first through ThreeInteractivityHost's own private `runtime` field (an
+// InteractivityRuntime instance), then through THAT instance's own private
+// `runtime` field (the RuntimeGraph), just to get at `eventPayloads`/
+// `graph.events` for sentEvents/eventDefaults — because neither was part of
+// InteractivityRuntime's public API.
+//
+// Fixed upstream in gltf-interactivity@7280003: InteractivityRuntime gained
+// a public asEngineLike() (packages/runtime/src/host.ts) returning a
+// conformance-judge-ready EngineInteractive view, with sentEvents/
+// eventDefaults derived internally off the runtime's own graph — no
+// private-field reach needed anymore. ThreeInteractivityHost.asEngineLike()
+// (host.ts) delegates straight to it, and this function just forwards to
+// that — zero `as any` casts left.
+//
+// `gltfJson` is kept as a parameter purely for call-site compatibility
+// (apps/demo/src/conformance.ts, packages/adapter/test/testing.test.ts both
+// still pass it) — it is no longer read here. asEngineLike()'s sentEvents/
+// eventDefaults already come from the same source data (resolveGraph
+// (options.gltf) in host.ts's constructor built the resolved Graph from
+// this exact JSON; asEngineLike() reads events off that resolved Graph
+// instead of re-parsing the raw JSON a second time here).
 import type { ThreeInteractivityHost } from "./host.js";
 
 export type SentEvent = {
@@ -37,59 +43,7 @@ export type EngineLike = {
   readonly eventDefaults: readonly (number | undefined)[];
 };
 
-// `gltfJson` is the same raw glTF JSON passed as `gltf` to
-// ThreeInteractivityHost's constructor — eventDefaults reads each declared
-// event's default `expectedDuration` straight from
-// extensions.KHR_interactivity.graphs[N].events, exactly like
-// packages/conformance/src/interp-adapter.ts reads it from the resolved
-// Graph's own `.events` (same source data, resolveGraph just copies it
-// through — see packages/runtime/src/interpreter.ts's resolveGraph).
-export function engineLikeFromHost(host: ThreeInteractivityHost, gltfJson: any): EngineLike {
-  const interactivityRuntime = (host as any).runtime; // InteractivityRuntime instance — F2, hop 1
-  const runtimeGraph = (interactivityRuntime as any).runtime; // RuntimeGraph — F2, hop 2
-
-  const extension = gltfJson?.extensions?.KHR_interactivity;
-  const graphIndex = extension?.graph ?? 0;
-  const events: any[] = extension?.graphs?.[graphIndex]?.events ?? [];
-
-  return {
-    start() {
-      host.start();
-    },
-    advance(dt: number) {
-      host.tick(dt);
-    },
-    getVariableByIndex(index: number) {
-      return interactivityRuntime.getVariable(index);
-    },
-    get variableCount(): number {
-      return interactivityRuntime.variableCount;
-    },
-    get time(): number {
-      return interactivityRuntime.time;
-    },
-    get sentEvents(): SentEvent[] {
-      const out: SentEvent[] = [];
-      const eventPayloads: Map<number, any> = runtimeGraph.eventPayloads;
-      for (const [eventIndex, payload] of eventPayloads) {
-        out.push({
-          eventIndex,
-          externalId: events[eventIndex]?.id,
-          payload: [
-            Boolean(payload.boolParameter),
-            Number(payload.intParameter ?? 0),
-            Number(payload.floatParameter ?? 0),
-            Number(payload.expectedDuration ?? 0)
-          ]
-        });
-      }
-      return out;
-    },
-    get eventDefaults(): (number | undefined)[] {
-      return events.map((event) => {
-        const raw = event?.values?.expectedDuration?.value?.[0];
-        return raw !== undefined ? Number(raw) : undefined;
-      });
-    }
-  };
+export function engineLikeFromHost(host: ThreeInteractivityHost, gltfJson?: unknown): EngineLike {
+  void gltfJson; // kept for call-site compatibility only — see header comment
+  return host.asEngineLike();
 }

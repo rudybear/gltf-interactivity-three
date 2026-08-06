@@ -78,8 +78,9 @@ function resolveTables(options: ThreeInteractivityHostOptions): IndexTables {
 }
 
 export class ThreeInteractivityHost {
-  // Field name `runtime` is load-bearing for testing.ts's engineLikeFromHost
-  // reach — see that file's header comment and INTEGRATION-NOTES.md's F2.
+  // Genuinely private now — testing.ts's engineLikeFromHost no longer
+  // reaches through this field (see asEngineLike() below and
+  // INTEGRATION-NOTES.md's F2, fixed upstream in gltf-interactivity@7280003).
   private readonly runtime: InteractivityRuntime;
   private readonly tables: IndexTables;
   private readonly diagnosticsRecorder = new DiagnosticsRecorder();
@@ -144,6 +145,17 @@ export class ThreeInteractivityHost {
 
   getTables(): IndexTables {
     return this.tables;
+  }
+
+  // Public seam for testing.ts's engineLikeFromHost (F2, see
+  // INTEGRATION-NOTES.md): fixed upstream in gltf-interactivity@7280003 by
+  // adding InteractivityRuntime.asEngineLike() (packages/runtime/src/host.ts)
+  // — a conformance-judge-ready EngineInteractive view of the runtime that
+  // no longer requires reaching through this class's own private `runtime`
+  // field (let alone THAT instance's own private RuntimeGraph field, the
+  // second hop testing.ts used to need). Delegates straight through.
+  asEngineLike() {
+    return this.runtime.asEngineLike();
   }
 
   // No GPU/GL/native resources of our own to release (three.js objects
