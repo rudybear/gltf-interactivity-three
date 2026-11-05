@@ -31,7 +31,7 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: external/glTF-Test-Assets-Interactivity
-          key: gltf-test-assets-interactivity-corpus-v1
+          key: gltf-test-assets-interactivity-corpus-f99d9b6
 
       - run: pnpm install
       - run: pnpm fetch:assets

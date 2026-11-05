@@ -1,4 +1,4 @@
-// Gallery mode: dropdown of the 13 showcase Models, WebGPURenderer (auto
+// Gallery mode: dropdown of the 17 showcase Models, WebGPURenderer (auto
 // WebGL2 fallback, or forced via ?webgl=1), OrbitControls, engine on/off
 // toggle, and the diagnostics overlay. Per-model flow (see the plan's Demo
 // app section):

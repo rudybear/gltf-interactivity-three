@@ -16,6 +16,8 @@
 //      walker — for callers that only have the raw ArrayBuffer + JSON (no
 //      GLTFLoader parser at all), e.g. scripts/smoke-host.mjs.
 import { InteractivityRuntime, resolveGraph, type InteractivityEvent } from "@gltfi/runtime";
+// ActiveCameraProjection is not re-exported by the runtime; derive it.
+type CameraProjection = NonNullable<Parameters<InteractivityRuntime["setActiveCamera"]>[2]>;
 import * as THREE from "three";
 import { ThreeSceneAdapter } from "./adapter.js";
 import { DiagnosticsRecorder } from "./diagnostics.js";
@@ -52,7 +54,34 @@ export type ThreeInteractivityHostOptions = {
   // this file's tick() doc comment — the reference viewer never wires this
   // up at all; F5 in INTEGRATION-NOTES.md).
   camera?: THREE.Camera;
+  // Load-time spec validation (default true). With validation on, the
+  // constructor throws InteractivityValidationError (see `err.diagnostics`)
+  // for an invalid graph/extension. Pass false to skip it.
+  validate?: boolean;
 };
+
+function cameraProjection(camera: THREE.Camera): CameraProjection | null {
+  const c = camera as any;
+  if (c.isPerspectiveCamera) {
+    return {
+      type: "perspective",
+      aspectRatio: c.aspect,
+      yfov: THREE.MathUtils.degToRad(c.fov),
+      znear: c.near,
+      zfar: c.far
+    };
+  }
+  if (c.isOrthographicCamera) {
+    return {
+      type: "orthographic",
+      xmag: (c.right - c.left) / 2 / (c.zoom || 1),
+      ymag: (c.top - c.bottom) / 2 / (c.zoom || 1),
+      znear: c.near,
+      zfar: c.far
+    };
+  }
+  return null;
+}
 
 function resolveBinary(options: ThreeInteractivityHostOptions): Uint8Array | undefined {
   const body = options.parser?.extensions?.["KHR_binary_glTF"]?.body;
@@ -88,10 +117,19 @@ export class ThreeInteractivityHost {
 
   constructor(options: ThreeInteractivityHostOptions) {
     const bin = resolveBinary(options);
-    const graph = resolveGraph(options.gltf);
+    // resolveGraph honors KHR_interactivity.graph (default graph selection)
+    // and, unless validate === false, throws InteractivityValidationError.
+    const validate = options.validate;
+    const graph =
+      validate === false
+        ? (options.gltf?.extensions?.KHR_interactivity?.graphs?.[options.gltf.extensions.KHR_interactivity.graph ?? 0] as any)
+        : resolveGraph(options.gltf);
+    if (!graph) {
+      throw new Error("ThreeInteractivityHost: glTF has no usable KHR_interactivity graph.");
+    }
     this.tables = resolveTables(options);
     this.camera = options.camera;
-    this.runtime = new InteractivityRuntime(graph, options.gltf, bin);
+    this.runtime = new InteractivityRuntime(graph, options.gltf, bin, validate === undefined ? undefined : { validate });
     this.runtime.bindAdapter(new ThreeSceneAdapter(this.tables, this.diagnosticsRecorder));
   }
 
@@ -113,7 +151,8 @@ export class ThreeInteractivityHost {
     if (this.camera) {
       this.runtime.setActiveCamera(
         this.camera.position.toArray() as [number, number, number],
-        this.camera.quaternion.toArray() as [number, number, number, number]
+        this.camera.quaternion.toArray() as [number, number, number, number],
+        cameraProjection(this.camera)
       );
     }
     this.runtime.tick(dtSeconds);

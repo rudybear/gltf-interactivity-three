@@ -9,7 +9,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "@gltfi/kernel": "0.0.1",
+    "@gltfi/runtime": "^0.2.1",
     "@gltfi/three-adapter": "workspace:*",
     "three": "0.185.0"
   },

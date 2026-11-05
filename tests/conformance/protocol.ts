@@ -17,17 +17,17 @@
 // file for the original — the shape below is copied field-for-field). Every
 // other line, including judgeTest's body, is untouched.
 //
-// `@gltfi/kernel` (for Value/ValueType) is a *root-level* devDependency
+// `@gltfi/runtime` (for Value/ValueType) is a *root-level* devDependency
 // (package.json), not an apps/demo one, even though apps/demo/src/conformance.ts
 // is this file's only importer today — pnpm's strict node_modules layout
 // resolves a package import by walking up from the IMPORTING file's own
 // directory, and this file lives at the repo root (tests/, not a workspace
-// package itself), so it needs @gltfi/kernel reachable from there
+// package itself), so it needs @gltfi/runtime reachable from there
 // independent of which app/package ends up importing it (M3's tests/conformance/run.mjs
 // will be another such importer, also rooted here).
-import type { Value, ValueType } from "@gltfi/kernel";
+import type { Value, ValueType } from "@gltfi/runtime";
 
-export type SentEvent = { eventIndex: number; externalId?: string; payload: [boolean, number, number, number] };
+export type SentEvent = { eventIndex: number; externalId?: string; payload: [boolean, number, number, number, ...unknown[]] };
 
 // Local structural port of packages/runtime-lib/src/engine.ts's EngineLike —
 // see this file's header comment. Any object shaped like this (this repo's

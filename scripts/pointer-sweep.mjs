@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// M4 item 1's "all-13-Models sweep": builds the demo, serves dist/ via
+// M4 item 1's "all-17-Models sweep": builds the demo, serves dist/ via
 // `vite preview`, opens `?conformance=1` in real (headless) Chrome, and
 // calls window.__conformance.sweepUnhandledPointers() (apps/demo/src/conformance.ts)
 // — loads every showcase Model, starts its host, ticks 3 simulated seconds,
@@ -168,11 +168,11 @@ async function main() {
         return;
       }
       if (totalUnhandled > 0) {
-        console.error(`pointer-sweep: FAILED — ${totalUnhandled} unhandled-pointer famil${totalUnhandled === 1 ? "y" : "ies"} across the 13 showcase Models`);
+        console.error(`pointer-sweep: FAILED — ${totalUnhandled} unhandled-pointer famil${totalUnhandled === 1 ? "y" : "ies"} across the 17 showcase Models`);
         process.exitCode = 1;
         return;
       }
-      console.log("pointer-sweep: PASSED — zero unhandled pointer families across all 13 showcase Models.");
+      console.log("pointer-sweep: PASSED — zero unhandled pointer families across all 17 showcase Models.");
     } finally {
       await browser.close();
     }

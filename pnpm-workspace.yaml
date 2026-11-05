@@ -5,6 +5,5 @@ packages:
 allowBuilds:
   esbuild: true
 
-overrides:
-  "@gltfi/kernel": "file:vendor/gltfi-kernel-0.0.1.tgz"
-  "@gltfi/runtime": "file:vendor/gltfi-runtime-0.0.1.tgz"
+minimumReleaseAgeExclude:
+  - '@gltfi/runtime@0.2.1'

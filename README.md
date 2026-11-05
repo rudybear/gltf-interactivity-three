@@ -58,9 +58,7 @@ report and verdict (recommendation: **ship as-is**).
 
 ## Dev quickstart
 
-Requires the sibling monorepo checked out at `../gltf-interactivity` (used
-only by `refresh:vendor`; the vendored tarballs under `vendor/` are checked
-into this repo, so a normal `pnpm install` does not need it).
+`@gltfi/runtime` is consumed from npm (`^0.2.1`); no sibling checkout needed.
 
 ```bash
 pnpm install
@@ -68,12 +66,12 @@ pnpm fetch:assets    # clones the KHR_interactivity showcase/conformance corpus 
 pnpm build           # tsc -b the adapter package + typecheck/build apps/demo
 pnpm test            # vitest — loader-free, hand-built IndexTables/Light over real three.js objects (55 tests)
 pnpm smoke           # headless node smoke test: GLB -> interpreter -> recording adapter, no three.js
-pnpm sync:models     # copies the 13 showcase Models' GLBs into apps/demo/public/models/ (gitignored)
+pnpm sync:models     # copies the 17 showcase Models' GLBs into apps/demo/public/models/ (gitignored)
 pnpm demo            # vite dev server for apps/demo (gallery mode at /, conformance mode at /?conformance=1)
 pnpm demo:build      # typecheck + vite build apps/demo
 pnpm demo:smoke      # puppeteer smoke test — see "Demo app" below
 pnpm conformance     # the conformance gate — 88 corpus tests through the real adapter (needs CHROME_PATH/Chrome)
-pnpm pointer:sweep   # all-13-Models unhandled-pointer sweep (needs CHROME_PATH/Chrome)
+pnpm pointer:sweep   # all-17-Models unhandled-pointer sweep (needs CHROME_PATH/Chrome)
 pnpm perf:flocking   # Flocking tick-cost measurement (needs CHROME_PATH/Chrome)
 ```
 
@@ -81,14 +79,6 @@ pnpm perf:flocking   # Flocking tick-cost measurement (needs CHROME_PATH/Chrome)
 puppeteer-driven scripts (`demo:smoke`, `conformance`, `pointer:sweep`,
 `perf:flocking`); each also tries the usual `/usr/bin/google-chrome*` /
 `/usr/bin/chromium*` paths on its own.
-
-To refresh the vendored `@gltfi/*` tarballs from the sibling monorepo after
-it changes:
-
-```bash
-pnpm refresh:vendor
-pnpm install
-```
 
 ## Demo app
 
@@ -113,7 +103,7 @@ switched by URL param:
   renderer backend, a rolling-average `host.tick()` cost, the hovered/selected
   node name, and any **unhandled pointer families** live from
   `host.diagnostics()` (see `packages/adapter/src/diagnostics.ts`) — zero
-  across all 13 showcase Models as of M4 (`pnpm pointer:sweep`; see
+  across all 17 showcase Models as of M4 (`pnpm pointer:sweep`; see
   `INTEGRATION-NOTES.md`'s verdict for the authoritative count).
 - **Conformance mode** (`/?conformance=1`) — renderer-less: no
   `WebGPURenderer`/`WebGLRenderer`, no `requestAnimationFrame` loop, just a
@@ -197,7 +187,7 @@ Regenerate the report with `pnpm conformance` (writes
 ## Flocking perf note
 
 `Flocking.glb` (1709 `KHR_interactivity` graph nodes — by far the densest of
-the 13 showcase Models) was measured headless/renderer-less via
+the 17 showcase Models) was measured headless/renderer-less via
 `pnpm perf:flocking`: **avg 10.49ms / min 8.40ms / max 12.40ms per
 `host.tick()`** over 600 ticks (10 simulated seconds at a fixed 1/60s step,
 10 warm-up ticks excluded). See `INTEGRATION-NOTES.md`'s "Flocking perf
@@ -212,8 +202,7 @@ not necessarily representative of other hardware.
 packages/adapter/         @gltfi/three-adapter — src/{index,plugin,tables,pointer-router,adapter,host,picking,glb,diagnostics,testing}.ts
 apps/demo/                 Vite demo app — gallery mode + ?conformance=1 mode (src/{main,gallery,conformance,models,scene-utils,diagnostics-overlay}.ts)
 tests/conformance/         protocol.ts (judgeTest, vendored verbatim), assets.ts, run.mjs, subset.json, EXCLUSIONS.md
-vendor/                    vendored @gltfi/{kernel,runtime,gltf} tarballs (checked in)
-scripts/                   fetch-assets.mjs, refresh-vendor.mjs, smoke-host.mjs, sync-demo-models.mjs, demo-smoke.mjs, perf-flocking.mjs, pointer-sweep.mjs
+scripts/                   fetch-assets.mjs, smoke-host.mjs, sync-demo-models.mjs, demo-smoke.mjs, perf-flocking.mjs, pointer-sweep.mjs
 external/                  gitignored KHR_interactivity corpus (fetch-assets.mjs target)
 reports/                   gitignored JSON reports from conformance/perf-flocking/pointer-sweep (regenerate on demand)
 .github/workflows/ci.yml   install -> fetch:assets -> build -> test -> smoke -> sync:models -> demo:build -> demo:smoke -> conformance -> pointer:sweep -> perf:flocking

@@ -4,20 +4,13 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
-overrides:
-  '@gltfi/kernel': file:vendor/gltfi-kernel-0.0.1.tgz
-  '@gltfi/runtime': file:vendor/gltfi-runtime-0.0.1.tgz
-
 importers:
 
   .:
     devDependencies:
-      '@gltfi/kernel':
-        specifier: file:vendor/gltfi-kernel-0.0.1.tgz
-        version: file:vendor/gltfi-kernel-0.0.1.tgz
       '@gltfi/runtime':
-        specifier: file:vendor/gltfi-runtime-0.0.1.tgz
-        version: file:vendor/gltfi-runtime-0.0.1.tgz
+        specifier: ^0.2.1
+        version: 0.2.1
       '@types/node':
         specifier: ^22.10.0
         version: 22.20.1
@@ -33,9 +26,9 @@ importers:
 
   apps/demo:
     dependencies:
-      '@gltfi/kernel':
-        specifier: file:../../vendor/gltfi-kernel-0.0.1.tgz
-        version: file:vendor/gltfi-kernel-0.0.1.tgz
+      '@gltfi/runtime':
+        specifier: ^0.2.1
+        version: 0.2.1
       '@gltfi/three-adapter':
         specifier: workspace:*
         version: link:../../packages/adapter
@@ -55,12 +48,9 @@ importers:
 
   packages/adapter:
     dependencies:
-      '@gltfi/kernel':
-        specifier: file:../../vendor/gltfi-kernel-0.0.1.tgz
-        version: file:vendor/gltfi-kernel-0.0.1.tgz
       '@gltfi/runtime':
-        specifier: file:../../vendor/gltfi-runtime-0.0.1.tgz
-        version: file:vendor/gltfi-runtime-0.0.1.tgz
+        specifier: ^0.2.1
+        version: 0.2.1
     devDependencies:
       '@types/three':
         specifier: 0.185.3
@@ -227,13 +217,8 @@ packages:
     cpu: [x64]
     os: [win32]
 
-  '@gltfi/kernel@file:vendor/gltfi-kernel-0.0.1.tgz':
-    resolution: {integrity: sha512-TIa9LzCUlvkeRNKaWMKiq2A2YGgeN2XC5FfK6H9hV8cOac7hhc6TEg+7cGgctz9PUm5ergX85tQ7k9HSogEHUQ==, tarball: file:vendor/gltfi-kernel-0.0.1.tgz}
-    version: 0.0.1
-
-  '@gltfi/runtime@file:vendor/gltfi-runtime-0.0.1.tgz':
-    resolution: {integrity: sha512-hAYrTtMmcx2gJ+RzMzCoiNA+oGYp/8HX/lzEzJ4+M5Cp0oUPpY9XLru+JzSRHENcKvM9nGYUgWtbn+BQkfTdCA==, tarball: file:vendor/gltfi-runtime-0.0.1.tgz}
-    version: 0.0.1
+  '@gltfi/runtime@0.2.1':
+    resolution: {integrity: sha512-hdxD04+6Av2QjNRshYwhsNB4K27IR9yN+AWYzth6o6UdNXaEMDf4fecbwi2sn3DXmF959ioswC/SQr9mxpQPzQ==}
 
   '@jridgewell/sourcemap-codec@1.5.5':
     resolution: {integrity: sha512-cYQ9310grqxueWbl+WuIUIaiUaDcj7WOq5fVhEljNVgRfOUhY9fy2zTvfoqWsnebh8Sl70VScFbICvJnLKB0Og==}
@@ -1080,11 +1065,7 @@ snapshots:
   '@esbuild/win32-x64@0.21.5':
     optional: true
 
-  '@gltfi/kernel@file:vendor/gltfi-kernel-0.0.1.tgz': {}
-
-  '@gltfi/runtime@file:vendor/gltfi-runtime-0.0.1.tgz':
-    dependencies:
-      '@gltfi/kernel': file:vendor/gltfi-kernel-0.0.1.tgz
+  '@gltfi/runtime@0.2.1': {}
 
   '@jridgewell/sourcemap-codec@1.5.5': {}
 

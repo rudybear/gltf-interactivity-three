@@ -4,6 +4,7 @@
 // examples/jsm (JSDoc-only — see INTEGRATION-NOTES.md's additional findings),
 // so pinning to a duck type keeps this file working regardless of which
 // three.js types package (or none) a consuming app has installed.
+import { InteractivityValidationError, validateExtension } from "@gltfi/runtime";
 import { buildIndexTables, IndexTables, type GLTFParserLike } from "./tables.js";
 
 export type GLTFLoaderLike = {
@@ -29,6 +30,11 @@ export type InteractivityPluginOptions = {
   // afterRoot timing — the scene graph and all materials/textures exist by
   // then, so association lookups are complete).
   onTables?: (tables: IndexTables) => void;
+  // When true, validate the KHR_interactivity extension (if present) at load
+  // time and throw InteractivityValidationError (with `err.diagnostics`) so
+  // the GLTFLoader load rejects. Default false: validation then happens when
+  // a ThreeInteractivityHost is constructed (which validates unless told not to).
+  validate?: boolean;
 };
 
 // registerInteractivity(loader) — one real plugin (name "KHR_interactivity",
@@ -38,6 +44,13 @@ export function registerInteractivity(loader: GLTFLoaderLike, options: Interacti
   loader.register((parser: GLTFParserLike) => ({
     name: "KHR_interactivity",
     afterRoot(result: { scene: any; userData: Record<string, unknown> }) {
+      const ext = (parser as any).json?.extensions?.KHR_interactivity;
+      if (options.validate && ext) {
+        const v = validateExtension(ext);
+        if (!v.ok) {
+          throw new InteractivityValidationError(v.diagnostics, "extension");
+        }
+      }
       const tables = buildIndexTables(parser, result.scene);
       result.userData.gltfInteractivityTables = tables;
       options.onTables?.(tables);

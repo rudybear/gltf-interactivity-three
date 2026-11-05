@@ -26,22 +26,8 @@
 // this exact JSON; asEngineLike() reads events off that resolved Graph
 // instead of re-parsing the raw JSON a second time here).
 import type { ThreeInteractivityHost } from "./host.js";
-
-export type SentEvent = {
-  eventIndex: number;
-  externalId?: string;
-  payload: [boolean, number, number, number];
-};
-
-export type EngineLike = {
-  start(): void;
-  advance(dt: number): void;
-  getVariableByIndex(index: number): unknown;
-  readonly variableCount: number;
-  readonly time: number;
-  readonly sentEvents: readonly SentEvent[];
-  readonly eventDefaults: readonly (number | undefined)[];
-};
+import type { EngineLike, SentEvent } from "@gltfi/runtime";
+export type { EngineLike, SentEvent };
 
 export function engineLikeFromHost(host: ThreeInteractivityHost, gltfJson?: unknown): EngineLike {
   void gltfJson; // kept for call-site compatibility only — see header comment

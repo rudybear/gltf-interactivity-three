@@ -12,7 +12,6 @@
     "test": "vitest run",
     "smoke": "node scripts/smoke-host.mjs",
     "fetch:assets": "node scripts/fetch-assets.mjs",
-    "refresh:vendor": "node scripts/refresh-vendor.mjs",
     "sync:models": "node scripts/sync-demo-models.mjs",
     "demo": "pnpm --filter @gltfi/demo run dev",
     "demo:build": "pnpm --filter @gltfi/demo run build",
@@ -22,8 +21,7 @@
     "pointer:sweep": "node scripts/pointer-sweep.mjs"
   },
   "devDependencies": {
-    "@gltfi/kernel": "0.0.1",
-    "@gltfi/runtime": "0.0.1",
+    "@gltfi/runtime": "^0.2.1",
     "@types/node": "^22.10.0",
     "puppeteer-core": "^25.4.0",
     "typescript": "^5.7.2",

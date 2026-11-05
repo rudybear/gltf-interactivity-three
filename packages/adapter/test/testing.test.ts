@@ -25,7 +25,7 @@ function fakeEngineLike(overrides: Partial<EngineLike> = {}): EngineLike {
     start() {},
     advance() {},
     getVariableByIndex() {
-      return undefined;
+      return undefined as never;
     },
     variableCount: 0,
     time: 0,

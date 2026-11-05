@@ -27,7 +27,7 @@
 // INTEGRATION-NOTES.md's Flocking perf note).
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
-import type { Value } from "@gltfi/kernel";
+import type { Value } from "@gltfi/runtime";
 import {
   registerInteractivity,
   ThreeInteractivityHost,
@@ -84,8 +84,8 @@ function parseGltf(loader: GLTFLoader, buffer: ArrayBuffer): Promise<ParsedGltf>
 // EngineLike (packages/adapter/src/testing.ts's engineLikeFromHost) onto
 // tests/conformance/protocol.ts's stricter, kernel-`Value`-returning
 // EngineLike. The runtime shape is identical — InteractivityRuntime's own
-// getVariable() already returns a real @gltfi/kernel Value, testing.ts just
-// widens the TS return type to `unknown` to avoid depending on @gltfi/kernel
+// getVariable() already returns a real @gltfi/runtime Value, testing.ts just
+// widens the TS return type to `unknown` to avoid depending on @gltfi/runtime
 // from packages/adapter at all — so this is a type-only reconciliation
 // cast, not a behavior difference.
 function toProtocolEngine(engine: ReturnType<typeof engineLikeFromHost>): ProtocolEngineLike {
@@ -210,7 +210,11 @@ function judgeInteractionTest(host: ThreeInteractivityHost, engine: ProtocolEngi
         continue;
       }
       if (interaction.type === "select") {
-        host.select(interaction.targetNodeId, [0, 0, 0], [0, 0, 5]);
+        // The corpus (f99d9b6) checks the selection point lies on the target
+        // cube, so synthesize a hit at the node's world-space bounding-box centre.
+        const obj = host.getTables().nodeByIndex[interaction.targetNodeId];
+        const c = new THREE.Box3().setFromObject(obj).getCenter(new THREE.Vector3());
+        host.select(interaction.targetNodeId, [c.x, c.y, c.z], [c.x, c.y, c.z + 5]);
       } else {
         host.hover(interaction.targetNodeId, [0, 0, 0]); // event/onHoverIn
         host.hover(-1); // immediately move off again -> event/onHoverOut

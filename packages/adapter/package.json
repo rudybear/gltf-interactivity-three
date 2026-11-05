@@ -1,8 +1,28 @@
 {
   "name": "@gltfi/three-adapter",
-  "version": "0.0.1",
+  "version": "0.1.0",
   "description": "three.js host adapter for the @gltfi KHR_interactivity interpreter runtime.",
+  "keywords": [
+    "gltf",
+    "khr_interactivity",
+    "interactivity",
+    "three",
+    "threejs",
+    "three.js",
+    "gltfloader",
+    "behavior-graph"
+  ],
   "license": "MIT",
+  "author": "rudybear",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/rudybear/gltf-interactivity-three.git",
+    "directory": "packages/adapter"
+  },
+  "homepage": "https://github.com/rudybear/gltf-interactivity-three/tree/main/packages/adapter#readme",
+  "bugs": {
+    "url": "https://github.com/rudybear/gltf-interactivity-three/issues"
+  },
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -12,16 +32,26 @@
       "default": "./dist/index.js"
     }
   },
+  "sideEffects": false,
   "files": [
-    "dist"
+    "dist",
+    "README.md",
+    "LICENSE",
+    "CHANGELOG.md"
   ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "engines": {
+    "node": ">=18"
+  },
   "scripts": {
-    "build": "tsc -p .",
-    "clean": "rm -rf dist"
+    "build": "tsc -p tsconfig.build.json",
+    "clean": "rm -rf dist",
+    "prepack": "pnpm run clean && pnpm run build"
   },
   "dependencies": {
-    "@gltfi/kernel": "0.0.1",
-    "@gltfi/runtime": "0.0.1"
+    "@gltfi/runtime": "^0.2.1"
   },
   "peerDependencies": {
     "three": ">=0.180.0"

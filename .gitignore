@@ -5,3 +5,4 @@ reports/
 *.tgz.extracted/
 .DS_Store
 *.log
+build/

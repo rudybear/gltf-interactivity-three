@@ -1,4 +1,4 @@
-// The 13 KHR_interactivity showcase Models (glTF-Test-Assets-Interactivity's
+// The 17 KHR_interactivity showcase Models (glTF-Test-Assets-Interactivity's
 // Models/ directory — see the plan's "Verified integration surface" note:
 // this repo's must-have pointer-router family set was derived to cover all
 // 13 of these). Populated locally by `pnpm sync:models`
@@ -14,6 +14,8 @@ export type ModelDef = {
 };
 
 export const MODELS: ModelDef[] = [
+  { id: "ABeautifulGameInteractivity", label: "A Beautiful Game", file: "/models/ABeautifulGameInteractivity.glb" },
+  { id: "ActiveCamera", label: "Active Camera", file: "/models/ActiveCamera.glb" },
   { id: "BowShooting", label: "Bow Shooting", file: "/models/BowShooting.glb" },
   { id: "Calculator", label: "Calculator", file: "/models/Calculator.glb" },
   { id: "ConstructionSite", label: "Construction Site", file: "/models/ConstructionSite.glb" },
@@ -21,6 +23,8 @@ export const MODELS: ModelDef[] = [
   { id: "Flocking", label: "Flocking", file: "/models/Flocking.glb" },
   { id: "Ghost", label: "Ghost", file: "/models/Ghost.glb" },
   { id: "MagicBall", label: "Magic Ball", file: "/models/MagicBall.glb" },
+  { id: "MiniChess", label: "Mini Chess", file: "/models/MiniChess.glb" },
+  { id: "PerformanceTest", label: "Performance Test", file: "/models/PerformanceTest.glb" },
   { id: "PhysicsMath", label: "Physics Math", file: "/models/PhysicsMath.glb" },
   { id: "Puzzle", label: "Puzzle (Place On Click)", file: "/models/Puzzle.glb" },
   { id: "SnailRace", label: "Snail Race", file: "/models/SnailRace.glb" },
