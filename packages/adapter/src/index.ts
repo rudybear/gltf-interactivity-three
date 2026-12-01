@@ -18,3 +18,26 @@ export {
 } from "./host.js";
 export { Picker, RaycasterPickStrategy, type PickStrategy, type PickHost, type PickKind } from "./picking.js";
 export { engineLikeFromHost, type EngineLike, type SentEvent } from "./testing.js";
+export {
+  prepareGltf21,
+  prepareGltf21FromContainer,
+  parseGltf21,
+  parseGltfInput,
+  buildGlbV2,
+  bytesToUri,
+  getGltf21Info,
+  registerGltf21Info,
+  semanticJsonOf,
+  Gltf21Error,
+  type PrepareGltf21Options,
+  type PreparedGltf21,
+  type Gltf21Info,
+  type GltfInput,
+  type DownlevelItem,
+  type Gltf21Diagnostic
+} from "./gltf21.js";
+export { loadExternalAssets, resolveUri, type ExternalAssetInstance, type ExternalAssetOptions } from "./external-assets.js";
+export { addVisibleAnimationTracks } from "./visible-animation.js";
+export { createBoundingVolumeHelpers, type BoundingVolumeHelpers, type BoundingVolumeHelperOptions } from "./bounding-volume.js";
+export type { BoundingVolumeInfo, ShapeInfo, NodeVisibility } from "./tables.js";
+export { EventBus } from "@gltfi/runtime";

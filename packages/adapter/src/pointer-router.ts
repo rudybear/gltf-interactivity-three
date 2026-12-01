@@ -343,7 +343,68 @@ const ROUTER_TABLE: RouterRow[] = [
       const nodeIndex = Number(match[1]);
       const object = nodeOrWarn(tables, nodeIndex, diagnostics, match[0]);
       if (!object) return;
-      object.visible = toBool(value);
+      tables.setNodeVisible(nodeIndex, "ext", toBool(value));
+    }
+  },
+  {
+    // glTF 2.1 core `node.visible`. Effective Object3D.visible is
+    // (core && KHR_node_visibility) — see IndexTables.setNodeVisible.
+    family: "/nodes/*/visible",
+    pattern: /^\/nodes\/(\d+)\/visible$/,
+    apply(tables, match, value, diagnostics) {
+      const nodeIndex = Number(match[1]);
+      const object = nodeOrWarn(tables, nodeIndex, diagnostics, match[0]);
+      if (!object) return;
+      tables.setNodeVisible(nodeIndex, "core", toBool(value));
+    }
+  },
+  {
+    family: "/nodes/*/boundingVolume/translation",
+    pattern: /^\/nodes\/(\d+)\/boundingVolume\/translation$/,
+    apply(tables, match, value, diagnostics) {
+      const bv = tables.boundingVolumes.get(Number(match[1]));
+      if (!bv) return void diagnostics.recordNote(`pointer-router: node ${match[1]} has no boundingVolume (pointer ${match[0]})`);
+      const [x = 0, y = 0, z = 0] = toNumberArray(value);
+      bv.translation = [x, y, z];
+      tables.refreshBoundingVolume(bv.nodeIndex);
+    }
+  },
+  {
+    family: "/nodes/*/boundingVolume/rotation",
+    pattern: /^\/nodes\/(\d+)\/boundingVolume\/rotation$/,
+    apply(tables, match, value, diagnostics) {
+      const bv = tables.boundingVolumes.get(Number(match[1]));
+      if (!bv) return void diagnostics.recordNote(`pointer-router: node ${match[1]} has no boundingVolume (pointer ${match[0]})`);
+      const [x = 0, y = 0, z = 0, w = 1] = toNumberArray(value);
+      bv.rotation = [x, y, z, w];
+      tables.refreshBoundingVolume(bv.nodeIndex);
+    }
+  },
+  {
+    family: "/nodes/*/boundingVolume/scale",
+    pattern: /^\/nodes\/(\d+)\/boundingVolume\/scale$/,
+    apply(tables, match, value, diagnostics) {
+      const bv = tables.boundingVolumes.get(Number(match[1]));
+      if (!bv) return void diagnostics.recordNote(`pointer-router: node ${match[1]} has no boundingVolume (pointer ${match[0]})`);
+      const [x = 1, y = 1, z = 1] = toNumberArray(value);
+      bv.scale = [x, y, z];
+      tables.refreshBoundingVolume(bv.nodeIndex);
+    }
+  },
+  {
+    // /shapes/{i}/<type>/<param>: the value is stored on the mutable shapes
+    // copy (tables.shapes), mirrored to userData of every node whose bounding
+    // volume uses that shape, and debug helpers are re-synced.
+    family: "/shapes/*/*/*",
+    pattern: /^\/shapes\/(\d+)\/(box|capsule|cylinder|plane|sphere)\/(size|height|radiusBottom|radiusTop|sizeX|sizeZ|radius)$/,
+    apply(tables, match, value, diagnostics) {
+      const shapeIndex = Number(match[1]);
+      const shape = tables.shapes[shapeIndex];
+      if (!shape) return void diagnostics.recordNote(`pointer-router: no shape ${shapeIndex} (pointer ${match[0]})`);
+      if (!shape[match[2]] || typeof shape[match[2]] !== "object") shape[match[2]] = {};
+      const arr = toNumberArray(value);
+      shape[match[2]][match[3]] = match[3] === "size" ? arr.slice(0, 3) : arr[0];
+      tables.refreshShape(shapeIndex);
     }
   },
   {
@@ -549,6 +610,17 @@ const ROUTER_TABLE: RouterRow[] = [
   // duck-type-checks the property exists rather than assuming it — a
   // fanned-out clone array should always agree, but a defensive diagnostic
   // note costs nothing and catches a mismatched/partial material set). ---
+  {
+    // glTF 2.1 core `material.emissiveStrength` -> same three.js property the
+    // KHR_materials_emissive_strength row below writes.
+    family: "/materials/*/emissiveStrength",
+    pattern: /^\/materials\/(\d+)\/emissiveStrength$/,
+    apply(tables, match, value, diagnostics) {
+      forEachMaterial(tables, Number(match[1]), diagnostics, match[0], (material) => {
+        setNumberProp(material, "emissiveIntensity", value, diagnostics, match[0]);
+      });
+    }
+  },
   {
     family: "/materials/*/extensions/KHR_materials_emissive_strength/emissiveStrength",
     pattern: /^\/materials\/(\d+)\/extensions\/KHR_materials_emissive_strength\/emissiveStrength$/,

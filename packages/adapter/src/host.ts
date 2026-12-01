@@ -15,7 +15,9 @@
 //   2. Failing that, `glbBuffer` run through this package's own glb.ts
 //      walker — for callers that only have the raw ArrayBuffer + JSON (no
 //      GLTFLoader parser at all), e.g. scripts/smoke-host.mjs.
-import { InteractivityRuntime, resolveGraph, type InteractivityEvent } from "@gltfi/runtime";
+import { EventBus, InteractivityRuntime, resolveGraph, type InteractivityEvent } from "@gltfi/runtime";
+import { getGltf21Info, semanticJsonOf } from "./gltf21.js";
+import type { ExternalAssetInstance } from "./external-assets.js";
 // ActiveCameraProjection is not re-exported by the runtime; derive it.
 type CameraProjection = NonNullable<Parameters<InteractivityRuntime["setActiveCamera"]>[2]>;
 import * as THREE from "three";
@@ -58,6 +60,16 @@ export type ThreeInteractivityHostOptions = {
   // constructor throws InteractivityValidationError (see `err.diagnostics`)
   // for an invalid graph/extension. Pass false to skip it.
   validate?: boolean;
+  // glTF 2.1 external assets: nested asset instances to run as their own
+  // engine instances on a shared EventBus. Default: the instances the loader
+  // plugin recorded for `parser`/`gltf` (info.externalAssets). Pass [] to
+  // disable nested engines.
+  externalAssets?: ExternalAssetInstance[];
+  // Shared bus (nested hosts receive the parent's). Created on demand when
+  // there are nested instances.
+  eventBus?: EventBus;
+  // Name used when joining the EventBus (diagnostics only).
+  name?: string;
 };
 
 function cameraProjection(camera: THREE.Camera): CameraProjection | null {
@@ -103,38 +115,103 @@ function resolveTables(options: ThreeInteractivityHostOptions): IndexTables {
       "ThreeInteractivityHost: provide either `tables` directly, or both `parser` and `scene` to build one."
     );
   }
-  return buildIndexTables(options.parser, options.scene);
+  // Prefer the tables the loader plugin already built (shared state: node
+  // visibility, bounding-volume helpers, ...); else build from the parser.
+  const known = getGltf21Info(options.parser)?.tables;
+  if (known) {
+    return known;
+  }
+  return buildIndexTables(options.parser, options.scene, options.gltf);
 }
 
 export class ThreeInteractivityHost {
   // Genuinely private now — testing.ts's engineLikeFromHost no longer
   // reaches through this field (see asEngineLike() below and
   // INTEGRATION-NOTES.md's F2, fixed upstream in gltf-interactivity@7280003).
-  private readonly runtime: InteractivityRuntime;
+  // Undefined only for a glTF 2.1 root asset that has no graph of its own
+  // but hosts nested external assets that do.
+  private readonly runtime?: InteractivityRuntime;
   private readonly tables: IndexTables;
   private readonly diagnosticsRecorder = new DiagnosticsRecorder();
   private readonly camera?: THREE.Camera;
+  readonly bus?: EventBus;
+  private readonly leaveBus: Array<() => void> = [];
+  // One host per nested external-asset instance that carries a graph.
+  readonly nested: ThreeInteractivityHost[] = [];
+  readonly instance?: ExternalAssetInstance;
 
-  constructor(options: ThreeInteractivityHostOptions) {
+  constructor(options: ThreeInteractivityHostOptions & { instance?: ExternalAssetInstance }) {
+    // glTF 2.1: the loader hands three a down-leveled JSON; the interpreter
+    // must see the ORIGINAL 2.1 semantics (core visible, emissiveStrength,
+    // buffer layout of the merged GLB, ...).
+    const info = getGltf21Info(options.parser) ?? getGltf21Info(options.gltf);
+    const gltf = semanticJsonOf(options.gltf);
+    const instances = options.externalAssets ?? info?.externalAssets ?? [];
+    const nestedWithGraph = flattenInstances(instances);
+    this.instance = options.instance;
+
     const bin = resolveBinary(options);
     // resolveGraph honors KHR_interactivity.graph (default graph selection)
     // and, unless validate === false, throws InteractivityValidationError.
     const validate = options.validate;
-    const graph =
-      validate === false
-        ? (options.gltf?.extensions?.KHR_interactivity?.graphs?.[options.gltf.extensions.KHR_interactivity.graph ?? 0] as any)
-        : resolveGraph(options.gltf);
-    if (!graph) {
+    const hasGraph = Boolean(gltf?.extensions?.KHR_interactivity);
+    const graph = !hasGraph
+      ? undefined
+      : validate === false
+        ? (gltf?.extensions?.KHR_interactivity?.graphs?.[gltf.extensions.KHR_interactivity.graph ?? 0] as any)
+        : resolveGraph(gltf);
+    if (!graph && nestedWithGraph.length === 0) {
       throw new Error("ThreeInteractivityHost: glTF has no usable KHR_interactivity graph.");
     }
-    this.tables = resolveTables(options);
+    this.tables = resolveTables({ ...options, gltf });
     this.camera = options.camera;
-    this.runtime = new InteractivityRuntime(graph, options.gltf, bin, validate === undefined ? undefined : { validate });
-    this.runtime.bindAdapter(new ThreeSceneAdapter(this.tables, this.diagnosticsRecorder));
+    if (graph) {
+      this.runtime = new InteractivityRuntime(graph, gltf, bin, validate === undefined ? undefined : { validate });
+      this.runtime.bindAdapter(new ThreeSceneAdapter(this.tables, this.diagnosticsRecorder));
+    }
+
+    // Nested engines: one per instantiated copy (first level only; each
+    // nested host recurses into its own instances), all on one bus. This host
+    // joins first, so bus delivery order is parent, then nested depth-first.
+    this.bus = options.eventBus ?? (instances.length > 0 ? new EventBus() : undefined);
+    if (this.bus && this.runtime) {
+      this.leaveBus.push(this.runtime.joinEventBus(this.bus, options.name ?? "root"));
+    }
+    for (const inst of instances) {
+      this.addNested(inst, options, validate);
+    }
+  }
+
+  private addNested(inst: ExternalAssetInstance, options: ThreeInteractivityHostOptions, validate: boolean | undefined): void {
+    const nestedJson = inst.info?.json ?? inst.gltf?.parser?.json;
+    const hasOwnGraph = Boolean(nestedJson?.extensions?.KHR_interactivity);
+    if (!hasOwnGraph && flattenInstances(inst.children).length === 0) {
+      return;
+    }
+    const host = new ThreeInteractivityHost({
+      gltf: inst.gltf.parser.json,
+      parser: inst.gltf.parser,
+      scene: inst.gltf.scene,
+      tables: inst.tables,
+      camera: options.camera,
+      validate,
+      eventBus: this.bus,
+      externalAssets: inst.children,
+      name: `${options.name ?? "root"}/node${inst.nodeIndex}:${inst.key}`,
+      instance: inst
+    });
+    this.nested.push(host);
+  }
+
+  // The engine instances this host drives: itself plus every nested one,
+  // depth-first.
+  allHosts(): ThreeInteractivityHost[] {
+    return [this, ...this.nested.flatMap((n) => n.allHosts())];
   }
 
   start(): void {
-    this.runtime.start();
+    this.runtime?.start();
+    for (const n of this.nested) n.start();
   }
 
   // Feeds the render loop's camera into the runtime's activeCameraPosition/
@@ -148,22 +225,27 @@ export class ThreeInteractivityHost {
   // reading graph node silently useless for anyone embedding via this
   // adapter, for no benefit.
   tick(dtSeconds: number): void {
-    if (this.camera) {
+    if (this.camera && this.runtime) {
       this.runtime.setActiveCamera(
         this.camera.position.toArray() as [number, number, number],
         this.camera.quaternion.toArray() as [number, number, number, number],
         cameraProjection(this.camera)
       );
     }
-    this.runtime.tick(dtSeconds);
+    this.runtime?.tick(dtSeconds);
+    for (const n of this.nested) n.tick(dtSeconds);
   }
 
   consumeDirty(): boolean {
-    return this.runtime.consumeDirty();
+    let dirty = this.runtime?.consumeDirty() ?? false;
+    for (const n of this.nested) {
+      dirty = n.consumeDirty() || dirty;
+    }
+    return dirty;
   }
 
   select(nodeIndex: number, point: [number, number, number] = [NaN, NaN, NaN], rayOrigin?: [number, number, number]): void {
-    this.runtime.setSelection(nodeIndex, point, rayOrigin);
+    this.runtime?.setSelection(nodeIndex, point, rayOrigin);
   }
 
   // Runtime owns hover in/out + ancestor-chain bubbling entirely (see
@@ -171,11 +253,12 @@ export class ThreeInteractivityHost {
   // never computes transitions itself, it just reports the current pick.
   // Callers (picking.ts) pass -1 on a raycast miss.
   hover(nodeIndex: number, point: [number, number, number] = [NaN, NaN, NaN]): void {
-    this.runtime.setHover(nodeIndex, point);
+    this.runtime?.setHover(nodeIndex, point);
   }
 
   queueEvent(event: InteractivityEvent): void {
-    this.runtime.queueEvent(event);
+    this.runtime?.queueEvent(event);
+    for (const n of this.nested) n.queueEvent(event);
   }
 
   diagnostics() {
@@ -194,6 +277,9 @@ export class ThreeInteractivityHost {
   // field (let alone THAT instance's own private RuntimeGraph field, the
   // second hop testing.ts used to need). Delegates straight through.
   asEngineLike() {
+    if (!this.runtime) {
+      throw new Error("ThreeInteractivityHost: this asset has no graph of its own (only nested external assets do).");
+    }
     return this.runtime.asEngineLike();
   }
 
@@ -202,6 +288,19 @@ export class ThreeInteractivityHost {
   // engine on/off toggle (M2) has one obvious call to make, and so future
   // teardown needs (event listeners, RAF handles, etc.) have a home.
   dispose(): void {
+    for (const n of this.nested) n.dispose();
+    for (const leave of this.leaveBus.splice(0)) leave();
     this.diagnosticsRecorder.reset();
   }
+}
+
+// Instances (recursively) that carry a KHR_interactivity graph.
+function flattenInstances(instances: ExternalAssetInstance[]): ExternalAssetInstance[] {
+  const out: ExternalAssetInstance[] = [];
+  for (const inst of instances) {
+    const json = inst.info?.json ?? inst.gltf?.parser?.json;
+    if (json?.extensions?.KHR_interactivity) out.push(inst);
+    out.push(...flattenInstances(inst.children));
+  }
+  return out;
 }

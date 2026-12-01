@@ -12,6 +12,7 @@
 // THREE.Object3D/Mesh/MeshStandardMaterial instances with no loader, no GL,
 // and no parser object in sight (see test/tables.test.ts).
 import * as THREE from "three";
+import { minVersionAtLeast } from "@gltfi/runtime/gltf";
 
 export type NodeState = {
   selectable: boolean;
@@ -48,6 +49,23 @@ export type GLTFParserLike = {
 // see recomputeSpotCone below for the write-side of this.
 export type SpotConeAngles = { innerConeAngle: number; outerConeAngle: number };
 
+// glTF 2.1 core node visibility has two independent sources: the core
+// `node.visible` property and the KHR_node_visibility extension. Effective
+// visibility (Object3D.visible) is their logical AND (see
+// INTEGRATION-NOTES.md); both default to true.
+export type NodeVisibility = { core: boolean; ext: boolean };
+
+// glTF 2.1 shape (root `shapes[]` entry) and node bounding volume as exposed
+// on userData. `params` is the live `shapes[i][type]` object.
+export type ShapeInfo = { index: number; type: string; params: Record<string, any>; name?: string };
+export type BoundingVolumeInfo = {
+  nodeIndex: number;
+  shape: ShapeInfo | undefined;
+  translation: [number, number, number];
+  rotation: [number, number, number, number];
+  scale: [number, number, number];
+};
+
 export class IndexTables {
   readonly nodeByIndex: THREE.Object3D[] = [];
   readonly nodeIndexByObject = new Map<THREE.Object3D, number>();
@@ -66,6 +84,71 @@ export class IndexTables {
   // method's own comment) — subsequent writes reuse the same clone via this
   // cache instead of re-cloning (and instead of re-walking materialsByIndex)
   // every write.
+  // glTF 2.1: mutable copy of root `shapes[]`, per-node bounding volumes,
+  // and the semantic (2.1) JSON these were derived from.
+  readonly shapes: Array<Record<string, any>> = [];
+  readonly boundingVolumes = new Map<number, BoundingVolumeInfo>();
+  readonly nodeVisibility: NodeVisibility[] = [];
+  semanticJson: any;
+  private readonly boundingVolumeListeners = new Set<(nodeIndex: number) => void>();
+
+  getNodeVisibility(index: number): NodeVisibility {
+    return this.nodeVisibility[index] ?? { core: true, ext: true };
+  }
+
+  // Which source a visibility write targets.
+  setNodeVisible(index: number, source: "core" | "ext", visible: boolean): void {
+    const next = { ...this.getNodeVisibility(index), [source]: visible };
+    this.nodeVisibility[index] = next;
+    const object = this.nodeByIndex[index];
+    if (object) {
+      object.visible = next.core && next.ext;
+    }
+  }
+
+  onBoundingVolumeChange(listener: (nodeIndex: number) => void): () => void {
+    this.boundingVolumeListeners.add(listener);
+    return () => this.boundingVolumeListeners.delete(listener);
+  }
+
+  // Re-derives the BoundingVolumeInfo of `nodeIndex` (or of every node whose
+  // bounding volume uses shape `shapeIndex`), mirrors it onto
+  // Object3D.userData.boundingVolume and notifies debug-helper listeners.
+  refreshBoundingVolume(nodeIndex: number): void {
+    const bv = this.boundingVolumes.get(nodeIndex);
+    const object = this.nodeByIndex[nodeIndex];
+    if (!bv) {
+      return;
+    }
+    const def = this.semanticJson?.nodes?.[nodeIndex]?.boundingVolume;
+    bv.shape = typeof def?.shape === "number" ? this.shapeInfo(def.shape) : undefined;
+    if (object) {
+      object.userData.boundingVolume = bv;
+    }
+    for (const listener of this.boundingVolumeListeners) {
+      listener(nodeIndex);
+    }
+  }
+
+  refreshShape(shapeIndex: number): void {
+    for (const [nodeIndex, bv] of this.boundingVolumes) {
+      if (bv.shape?.index === shapeIndex) {
+        this.refreshBoundingVolume(nodeIndex);
+      }
+    }
+  }
+
+  shapeInfo(index: number): ShapeInfo | undefined {
+    const def = this.shapes[index];
+    if (!def || typeof def.type !== "string") {
+      return undefined;
+    }
+    if (!def[def.type] || typeof def[def.type] !== "object") {
+      def[def.type] = {};
+    }
+    return { index, type: def.type, params: def[def.type], name: def.name };
+  }
+
   private readonly transformTextureCache = new Map<string, THREE.Texture>();
   private readonly spotConeAngles = new Map<number, SpotConeAngles>();
 
@@ -239,8 +322,12 @@ function findLightInNodeSubtree(nodeRoot: THREE.Object3D, nodeIndexByObject: Map
 // Builds an IndexTables from a just-parsed GLTFLoader scene. `scene` is the
 // `result.scene` a plugin's afterRoot(result) hook receives; `parser` is the
 // hook-registration callback's own `parser` argument (see plugin.ts).
-export function buildIndexTables(parser: GLTFParserLike, scene: THREE.Object3D): IndexTables {
+export function buildIndexTables(parser: GLTFParserLike, scene: THREE.Object3D | undefined, semanticJson?: any): IndexTables {
   const tables = new IndexTables();
+  tables.semanticJson = semanticJson ?? parser.json;
+  if (!scene) {
+    return tables;
+  }
 
   scene.traverse((object) => {
     const association = parser.associations.get(object);
@@ -274,7 +361,11 @@ export function buildIndexTables(parser: GLTFParserLike, scene: THREE.Object3D):
     tables.setMorphMeshes(nodeIndex, collectMorphMeshes(object, tables.nodeIndexByObject));
   }
 
-  const nodeDefs: any[] = Array.isArray(parser.json?.nodes) ? parser.json.nodes : [];
+  const semantic = tables.semanticJson;
+  // Original 2.1 node definitions (core `visible`, boundingVolume,
+  // externalAsset live here); the loader-visible JSON is down-leveled.
+  const nodeDefs: any[] = Array.isArray(semantic?.nodes) ? semantic.nodes : Array.isArray(parser.json?.nodes) ? parser.json.nodes : [];
+  const coreActive = minVersionAtLeast(semantic, "2.1");
 
   // KHR_lights_punctual: `lightByIndex` is keyed by the LIGHT index (the
   // pointer family this repo routes — /extensions/KHR_lights_punctual/lights/{N}/...
@@ -305,6 +396,41 @@ export function buildIndexTables(parser: GLTFParserLike, scene: THREE.Object3D):
       selectable: selectable === undefined ? true : Boolean(selectable),
       hoverable: hoverable === undefined ? true : Boolean(hoverable)
     });
+  });
+
+  // glTF 2.1: initial node visibility. three's GLTFLoader applies neither the
+  // core `visible` nor KHR_node_visibility, so seed Object3D.visible here.
+  nodeDefs.forEach((nodeDef, index) => {
+    const core = coreActive && typeof nodeDef?.visible === "boolean" ? nodeDef.visible : true;
+    const extValue = nodeDef?.extensions?.KHR_node_visibility?.visible;
+    const ext = typeof extValue === "boolean" ? extValue : true;
+    tables.nodeVisibility[index] = { core, ext };
+    const object = tables.nodeByIndex[index];
+    if (object && !(core && ext)) {
+      object.visible = false;
+    }
+  });
+
+  // glTF 2.1 shapes and bounding volumes (structural: present whenever the
+  // JSON has them, regardless of minVersion).
+  if (Array.isArray(semantic?.shapes)) {
+    semantic.shapes.forEach((shape: any, i: number) => {
+      tables.shapes[i] = structuredClone(shape);
+    });
+  }
+  nodeDefs.forEach((nodeDef, nodeIndex) => {
+    const bv = nodeDef?.boundingVolume;
+    if (!bv || typeof bv !== "object") {
+      return;
+    }
+    tables.boundingVolumes.set(nodeIndex, {
+      nodeIndex,
+      shape: undefined,
+      translation: Array.isArray(bv.translation) ? (bv.translation.slice(0, 3) as [number, number, number]) : [0, 0, 0],
+      rotation: Array.isArray(bv.rotation) ? (bv.rotation.slice(0, 4) as [number, number, number, number]) : [0, 0, 0, 1],
+      scale: Array.isArray(bv.scale) ? (bv.scale.slice(0, 3) as [number, number, number]) : [1, 1, 1]
+    });
+    tables.refreshBoundingVolume(nodeIndex);
   });
 
   return tables;
