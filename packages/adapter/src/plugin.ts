@@ -14,7 +14,7 @@ export type GLTFLoaderLike = {
   register(callback: (parser: any) => any): unknown;
   // Present on a real GLTFLoader; used to install the glTF 2.1 front door.
   parse?: (...args: any[]) => unknown;
-  parseAsync?: (data: any, path?: string) => Promise<any>;
+  parseAsync?(data: any, path: string): Promise<any>;
 };
 
 // KHR_node_visibility/selectability/hoverability define no extra JSON beyond
@@ -45,13 +45,16 @@ export type InteractivityPluginOptions = {
   // (prepareGltf21) before three sees it. Default true; a plain glTF 2.0
   // asset is passed through untouched.
   gltf21?: boolean;
+  // Run validateGltf21 on 2.1 input and reject on errors (default true).
+  // Warnings never reject. Set false for lenient loading.
+  validateGltf21?: boolean;
   // glTF 2.1 external assets: `false` disables, an object configures
   // (fetchBytes, inlineBuffers, rootUri, maxDepth). Default enabled.
   externalAssets?: boolean | ExternalAssetOptions;
 };
 
 const STATE = Symbol.for("@gltfi/three-adapter.loader-state");
-type LoaderState = { current?: PreparedGltf21; patched?: boolean };
+type LoaderState = { current?: PreparedGltf21; patched?: boolean; validate?: boolean };
 
 // Wraps loader.parse (GLTFLoader.load/parseAsync both funnel through it) so
 // the input is run through prepareGltf21 first; the prepared record is parked
@@ -68,7 +71,7 @@ function patchLoaderParse(loader: GLTFLoaderLike): LoaderState {
   loader.parse = (data: any, path: string, onLoad: (g: unknown) => void, onError?: (e: unknown) => void) => {
     let prepared: PreparedGltf21;
     try {
-      prepared = prepareGltf21(data, { baseUrl: path ?? "" });
+      prepared = prepareGltf21(data, { baseUrl: path ?? "", validate: state.validate });
     } catch (error) {
       if (onError) {
         onError(error);
@@ -91,6 +94,9 @@ function patchLoaderParse(loader: GLTFLoaderLike): LoaderState {
 // the three named stub plugins above.
 export function registerInteractivity(loader: GLTFLoaderLike, options: InteractivityPluginOptions = {}): void {
   const state = options.gltf21 === false ? ({} as LoaderState) : patchLoaderParse(loader);
+  if (options.validateGltf21 !== undefined) {
+    state.validate = options.validateGltf21;
+  }
   const externalOptions: ExternalAssetOptions | undefined =
     options.externalAssets === false ? undefined : typeof options.externalAssets === "object" ? options.externalAssets : {};
 
@@ -117,7 +123,8 @@ export function registerInteractivity(loader: GLTFLoaderLike, options: Interacti
           items: prepared?.items ?? [],
           warnings: prepared?.warnings ?? [],
           prepared,
-          externalAssets: []
+          externalAssets: [],
+          externalErrors: []
         };
         registerGltf21Info(info, parser, downleveled, result, result.parser);
         result.userData.gltf21 = info;
@@ -130,22 +137,24 @@ export function registerInteractivity(loader: GLTFLoaderLike, options: Interacti
         // Sync part done (validation errors above throw synchronously, as
         // before); the rest is asynchronous.
         return (async () => {
-        await addVisibleAnimationTracks(parser as any, result.animations, semantic, tables);
-        if (externalOptions && externalOptions.enabled !== false && prepared && !prepared.passthrough && loader.parseAsync) {
-          const ctx = contextFor(prepared);
-          const rootKey = ctx.stack.length === 0 ? (externalOptions.rootUri ?? "<root>") : ctx.stack[ctx.stack.length - 1];
-          info.externalAssets = await loadExternalAssets({
-            loader: loader as { parseAsync(data: any, path: string): Promise<any> },
-            semanticJson: semantic,
-            tables,
-            prepared,
-            baseUrl: prepared.baseUrl,
-            options: externalOptions,
-            stack: ctx.stack.slice(0, Math.max(0, ctx.stack.length - 1)),
-            depth: ctx.depth,
-            selfKey: rootKey
-          });
-        }
+          await addVisibleAnimationTracks(parser as any, result.animations, semantic, tables);
+          if (externalOptions && externalOptions.enabled !== false && prepared && !prepared.passthrough && loader.parseAsync) {
+            const ctx = contextFor(prepared);
+            const rootKey = ctx.stack.length === 0 ? (externalOptions.rootUri ?? "<root>") : ctx.stack[ctx.stack.length - 1];
+            const loaded = await loadExternalAssets({
+              loader: loader as { parseAsync(data: any, path: string): Promise<any> },
+              semanticJson: semantic,
+              tables,
+              prepared,
+              baseUrl: prepared.baseUrl,
+              options: externalOptions,
+              stack: ctx.stack.slice(0, Math.max(0, ctx.stack.length - 1)),
+              depth: ctx.depth,
+              selfKey: rootKey
+            });
+            info.externalAssets = loaded.instances;
+            info.externalErrors = loaded.errors;
+          }
         })();
       }
     };

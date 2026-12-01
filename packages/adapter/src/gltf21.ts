@@ -73,10 +73,12 @@ export type PreparedGltf21 = {
 
 export class Gltf21Error extends Error {
   readonly diagnostics: Gltf21Diagnostic[];
-  constructor(message: string, diagnostics: Gltf21Diagnostic[] = []) {
+  readonly kind?: "cycle";
+  constructor(message: string, diagnostics: Gltf21Diagnostic[] = [], kind?: "cycle") {
     super(message);
     this.name = "Gltf21Error";
     this.diagnostics = diagnostics;
+    this.kind = kind;
   }
 }
 
@@ -91,6 +93,8 @@ export type Gltf21Info = {
   prepared?: PreparedGltf21;
   // Filled by the external-assets plugin step (see external-assets.ts).
   externalAssets: import("./external-assets.js").ExternalAssetInstance[];
+  // Nested assets that failed to load and were skipped (onError: "warn").
+  externalErrors: Array<{ nodeIndex: number; error: unknown }>;
   // IndexTables the loader plugin built for this load.
   tables?: import("./tables.js").IndexTables;
 };

@@ -31,6 +31,11 @@ const PER_TEST_TIMEOUT_MS = Number(process.env.CONFORMANCE_TEST_TIMEOUT_MS ?? 30
 
 const args = process.argv.slice(2);
 const forceBuild = args.includes("--build");
+// `--gltf21`: run the glTF 2.1 pointer/gating/animation suite (vendored from
+// the interpreter's conformance/gltf21, same layout + judge protocol as the
+// Khronos corpus) instead of the Khronos subset.
+const gltf21 = args.includes("--gltf21");
+const gltf21Root = join(__dirname, "gltf21", "Tests", "Interactivity");
 
 function resolveChrome() {
   const candidates = [
@@ -100,8 +105,10 @@ function loadJsonArray(path) {
 async function main() {
   const subsetPath = join(__dirname, "subset.json");
   const expectedFailuresPath = join(__dirname, "expected-failures.json");
-  const subsetNames = loadJsonArray(subsetPath);
-  const expectedFailures = loadJsonArray(expectedFailuresPath);
+  const subsetNames = gltf21
+    ? loadJsonArray(join(gltf21Root, "test-index.json")).map((e) => e.name)
+    : loadJsonArray(subsetPath);
+  const expectedFailures = gltf21 ? [] : loadJsonArray(expectedFailuresPath);
   const expectedFailureNames = new Set(expectedFailures.map((e) => e.name));
 
   console.log(`conformance: subset size ${subsetNames.length}, ${expectedFailures.length} expected-failure(s)`);
@@ -115,7 +122,12 @@ async function main() {
   // index-driven loadTestAssetsByName + runTest path unchanged.
   const regularNames = subsetNames.filter((name) => !isUserInteractionTestName(name));
   const userInteractionNames = subsetNames.filter((name) => isUserInteractionTestName(name));
-  const assetsByName = new Map([...loadTestAssetsByName(regularNames), ...loadUserInteractionAssets()].map((a) => [a.name, a]));
+  const assetsByName = new Map(
+    (gltf21
+      ? loadTestAssetsByName(regularNames, gltf21Root)
+      : [...loadTestAssetsByName(regularNames), ...loadUserInteractionAssets()]
+    ).map((a) => [a.name, a])
+  );
   const assets = subsetNames.map((name) => assetsByName.get(name)).filter(Boolean);
   if (assets.length !== subsetNames.length) {
     throw new Error(`subset.json name resolved to no asset: expected ${subsetNames.length}, resolved ${assets.length}`);
@@ -251,8 +263,8 @@ async function main() {
     unexpectedFailures: unexpectedFailures.map((r) => r.name),
     unexpectedPasses: unexpectedPasses.map((r) => r.name)
   };
-  writeFileSync(join(reportsDir, "conformance-three.json"), JSON.stringify(report, null, 2));
-  console.log(`conformance: report written to ${join(reportsDir, "conformance-three.json")}`);
+  writeFileSync(join(reportsDir, gltf21 ? "conformance-three-gltf21.json" : "conformance-three.json"), JSON.stringify(report, null, 2));
+  console.log(`conformance: report written to ${join(reportsDir, gltf21 ? "conformance-three-gltf21.json" : "conformance-three.json")}`);
 
   if (unexpectedFailures.length > 0) {
     console.error(`conformance: FAILED — ${unexpectedFailures.length} unexpected failure(s): ${unexpectedFailures.map((r) => r.name).join(", ")}`);

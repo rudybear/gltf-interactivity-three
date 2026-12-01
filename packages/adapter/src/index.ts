@@ -16,7 +16,7 @@ export {
   type ThreeInteractivityHostOptions,
   type ThreeInteractivityHostParser
 } from "./host.js";
-export { Picker, RaycasterPickStrategy, type PickStrategy, type PickHost, type PickKind } from "./picking.js";
+export { Picker, RaycasterPickStrategy, type PickOwner, type PickStrategy, type PickHost, type PickKind } from "./picking.js";
 export { engineLikeFromHost, type EngineLike, type SentEvent } from "./testing.js";
 export {
   prepareGltf21,

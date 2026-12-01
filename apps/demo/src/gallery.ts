@@ -14,6 +14,8 @@ import {
   ThreeInteractivityHost,
   Picker,
   RaycasterPickStrategy,
+  createBoundingVolumeHelpers,
+  type BoundingVolumeHelpers,
   type IndexTables,
   type PickHost
 } from "@gltfi/three-adapter";
@@ -26,8 +28,12 @@ import { createDiagnosticsOverlay, createRollingAverage } from "./diagnostics-ov
 // the "interactivity picker" (packages/adapter/src/picking.ts), this just
 // gives constructing one a call site that reads the same as the rest of the
 // per-model pipeline below.
-function createInteractivityPicker(tables: IndexTables, pickHost: PickHost): Picker {
-  return new Picker(tables, pickHost, new RaycasterPickStrategy());
+function createInteractivityPicker(
+  tables: IndexTables,
+  pickHost: PickHost,
+  nestedOwners?: () => ReturnType<ThreeInteractivityHost["nestedPickOwners"]>
+): Picker {
+  return new Picker(tables, pickHost, new RaycasterPickStrategy(), nestedOwners);
 }
 
 export async function initGalleryMode(root: HTMLElement): Promise<void> {
@@ -46,6 +52,10 @@ export async function initGalleryMode(root: HTMLElement): Promise<void> {
           <input type="checkbox" id="engineToggle" checked />
           Interactivity engine
         </label>
+        <label class="toolbar-field toolbar-checkbox" id="bvField" hidden>
+          <input type="checkbox" id="bvToggle" />
+          Bounding volumes
+        </label>
         <span id="statusLine" class="muted"></span>
       </header>
       <div class="canvas-wrap">
@@ -58,15 +68,24 @@ export async function initGalleryMode(root: HTMLElement): Promise<void> {
   const modelSelect = root.querySelector<HTMLSelectElement>("#modelSelect")!;
   const engineToggle = root.querySelector<HTMLInputElement>("#engineToggle")!;
   const statusLine = root.querySelector<HTMLSpanElement>("#statusLine")!;
+  const bvField = root.querySelector<HTMLElement>("#bvField")!;
+  const bvToggle = root.querySelector<HTMLInputElement>("#bvToggle")!;
 
   const overlay = createDiagnosticsOverlay();
   root.appendChild(overlay.element);
 
+  const groups = {
+    showcase: document.createElement("optgroup"),
+    gltf21: document.createElement("optgroup")
+  };
+  groups.showcase.label = "KHR_interactivity showcase";
+  groups.gltf21.label = "glTF 2.1";
+  modelSelect.append(groups.showcase, groups.gltf21);
   for (const model of MODELS) {
     const option = document.createElement("option");
     option.value = model.id;
     option.textContent = model.label;
-    modelSelect.appendChild(option);
+    groups[model.group ?? "showcase"].appendChild(option);
   }
   modelSelect.value = initialModelId;
 
@@ -130,6 +149,8 @@ export async function initGalleryMode(root: HTMLElement): Promise<void> {
   let host: ThreeInteractivityHost | null = null;
   let tables: IndexTables | null = null;
   let picker: Picker | null = null;
+  let mixer: THREE.AnimationMixer | null = null;
+  let bvHelpers: BoundingVolumeHelpers | null = null;
   let currentModel = findModel(initialModelId)!;
   let loadToken = 0;
 
@@ -153,6 +174,10 @@ export async function initGalleryMode(root: HTMLElement): Promise<void> {
     }
     host?.dispose();
     host = null;
+    mixer?.stopAllAction();
+    mixer = null;
+    bvHelpers?.dispose();
+    bvHelpers = null;
     tables = null;
     picker = null;
     hoveredNodeIndex = -1;
@@ -185,6 +210,7 @@ export async function initGalleryMode(root: HTMLElement): Promise<void> {
     if (token !== loadToken) return; // a newer load started while we were fetching
 
     const loader = new GLTFLoader();
+    const baseUrl = new URL(".", new URL(model.file, location.href)).href;
     let loadedTables: IndexTables | undefined;
     registerInteractivity(loader, {
       onTables: (t) => {
@@ -192,11 +218,11 @@ export async function initGalleryMode(root: HTMLElement): Promise<void> {
       }
     });
 
-    let gltf: { scene: THREE.Object3D; parser: { json: unknown } };
+    let gltf: { scene: THREE.Object3D; animations: THREE.AnimationClip[]; parser: any };
     try {
-      gltf = await new Promise((resolvePromise, rejectPromise) => {
-        loader.parse(glbBuffer, "", resolvePromise, rejectPromise);
-      });
+      // registerInteractivity patched loader.parse: glTF 2.1 input (GLBv3,
+      // core visible/emissiveStrength, external assets, ...) is prepared first.
+      gltf = await loader.parseAsync(glbBuffer, baseUrl);
     } catch (error) {
       if (token !== loadToken) return;
       statusLine.textContent = `Parse failed: ${error instanceof Error ? error.message : String(error)}`;
@@ -220,24 +246,45 @@ export async function initGalleryMode(root: HTMLElement): Promise<void> {
       statusLine.textContent = `${model.label}: loaded (no interactivity tables — plugin did not run?)`;
     } else {
       tables = loadedTables;
+      const is21 = model.group === "gltf21";
+      bvField.hidden = !is21;
+      if (is21) {
+        bvHelpers = createBoundingVolumeHelpers(loadedTables, { visible: bvToggle.checked });
+        // 2.1 fixtures carry plain glTF animations (e.g. the `visible` channel).
+        if (gltf.animations.length > 0) {
+          mixer = new THREE.AnimationMixer(gltf.scene);
+          for (const clip of gltf.animations) mixer.clipAction(clip).play();
+        }
+      }
       if (engineToggle.checked) {
-        host = new ThreeInteractivityHost({
-          gltf: gltf.parser.json,
-          tables: loadedTables,
-          glbBuffer,
-          camera
-        });
-        host.start();
-        picker = createInteractivityPicker(loadedTables, {
-          select: (nodeIndex, point, rayOrigin) => {
-            selectedNodeIndex = nodeIndex;
-            host?.select(nodeIndex, point, rayOrigin);
+        try {
+          host = new ThreeInteractivityHost({
+            gltf: gltf.parser.json,
+            parser: gltf.parser,
+            scene: gltf.scene,
+            tables: loadedTables,
+            glbBuffer,
+            camera
+          });
+        } catch (error) {
+          // e.g. the 2.1 fixtures: valid assets without a KHR_interactivity graph.
+          if (!is21) throw error;
+        }
+        host?.start();
+        picker = createInteractivityPicker(
+          loadedTables,
+          {
+            select: (nodeIndex, point, rayOrigin) => {
+              selectedNodeIndex = nodeIndex;
+              host?.select(nodeIndex, point, rayOrigin);
+            },
+            hover: (nodeIndex, point) => {
+              hoveredNodeIndex = nodeIndex;
+              host?.hover(nodeIndex, point);
+            }
           },
-          hover: (nodeIndex, point) => {
-            hoveredNodeIndex = nodeIndex;
-            host?.hover(nodeIndex, point);
-          }
-        });
+          () => host?.nestedPickOwners() ?? []
+        );
       }
       statusLine.textContent = `${model.label}: loaded (${tables.nodeByIndex.filter(Boolean).length} interactive nodes).`;
     }
@@ -247,6 +294,7 @@ export async function initGalleryMode(root: HTMLElement): Promise<void> {
   engineToggle.addEventListener("change", () => {
     void loadModel(currentModel.id);
   });
+  bvToggle.addEventListener("change", () => bvHelpers?.setVisible(bvToggle.checked));
   modelSelect.addEventListener("change", () => {
     void loadModel(modelSelect.value);
   });
@@ -296,6 +344,7 @@ export async function initGalleryMode(root: HTMLElement): Promise<void> {
     lastTime = now;
 
     controls.update();
+    mixer?.update(dt);
 
     let tickMsAvg: number | null = null;
     if (host) {

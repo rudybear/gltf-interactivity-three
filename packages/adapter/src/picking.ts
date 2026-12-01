@@ -33,23 +33,43 @@ export type PickHost = {
 
 export type PickKind = "selectable" | "hoverable";
 
+// glTF 2.1 external assets: nested asset instances own their node index
+// space, so a hit inside one must be reported to THAT instance's host.
+export type PickOwner = { tables: IndexTables; host: PickHost };
+
 export class Picker {
+  private lastHoverOwner: PickOwner | null = null;
+  private readonly rootOwner: PickOwner;
+
   constructor(
     private readonly tables: IndexTables,
     private readonly host: PickHost,
-    private readonly strategy: PickStrategy = new RaycasterPickStrategy()
-  ) {}
+    private readonly strategy: PickStrategy = new RaycasterPickStrategy(),
+    // e.g. () => host.nestedPickOwners(); evaluated per pick
+    private readonly nestedOwners: () => ReadonlyArray<PickOwner> = () => []
+  ) {
+    this.rootOwner = { tables, host };
+  }
 
   // Walks up from the hit Object3D to the nearest ancestor (inclusive) that
   // IS a glTF node, per tables.nodeIndexByObject. Returns null if the hit
   // object isn't under any tracked node at all (e.g. a helper/gizmo the app
   // added to the scene that GLTFLoader never produced).
-  private nearestNodeAncestor(object: THREE.Object3D): { nodeIndex: number; object: THREE.Object3D } | null {
+  private nearestNodeAncestor(object: THREE.Object3D): { nodeIndex: number; object: THREE.Object3D; owner: PickOwner } | null {
     let current: THREE.Object3D | null = object;
+    const nested = this.nestedOwners();
     while (current) {
+      // Nested instances first: their roots live under the parent's
+      // externalAsset node, which is itself a parent-table node.
+      for (const owner of nested) {
+        const nestedIndex = owner.tables.nodeIndexByObject.get(current);
+        if (nestedIndex !== undefined) {
+          return { nodeIndex: nestedIndex, object: current, owner };
+        }
+      }
       const nodeIndex = this.tables.nodeIndexByObject.get(current);
       if (nodeIndex !== undefined) {
-        return { nodeIndex, object: current };
+        return { nodeIndex, object: current, owner: this.rootOwner };
       }
       current = current.parent;
     }
@@ -74,22 +94,22 @@ export class Picker {
     return true;
   }
 
-  private eligible(nodeIndex: number, object: THREE.Object3D, kind: PickKind): boolean {
+  private eligible(owner: PickOwner, nodeIndex: number, object: THREE.Object3D, kind: PickKind): boolean {
     if (!this.isEffectivelyVisible(object)) {
       return false;
     }
-    const state = this.tables.getNodeState(nodeIndex);
+    const state = owner.tables.getNodeState(nodeIndex);
     return kind === "selectable" ? state.selectable : state.hoverable;
   }
 
   private firstEligibleHit(
     hits: THREE.Intersection[],
     kind: PickKind
-  ): { nodeIndex: number; point: [number, number, number] } | null {
+  ): { nodeIndex: number; owner: PickOwner; point: [number, number, number] } | null {
     for (const hit of hits) {
       const found = this.nearestNodeAncestor(hit.object);
-      if (found && this.eligible(found.nodeIndex, found.object, kind)) {
-        return { nodeIndex: found.nodeIndex, point: hit.point.toArray() as [number, number, number] };
+      if (found && this.eligible(found.owner, found.nodeIndex, found.object, kind)) {
+        return { nodeIndex: found.nodeIndex, owner: found.owner, point: hit.point.toArray() as [number, number, number] };
       }
     }
     return null;
@@ -99,8 +119,16 @@ export class Picker {
     const hits = this.strategy.raycast(raycaster, root);
     const hit = this.firstEligibleHit(hits, "hoverable");
     if (hit) {
-      this.host.hover(hit.nodeIndex, hit.point);
+      if (this.lastHoverOwner && this.lastHoverOwner !== hit.owner) {
+        this.lastHoverOwner.host.hover(-1, [NaN, NaN, NaN]);
+      }
+      this.lastHoverOwner = hit.owner;
+      hit.owner.host.hover(hit.nodeIndex, hit.point);
     } else {
+      if (this.lastHoverOwner && this.lastHoverOwner !== this.rootOwner) {
+        this.lastHoverOwner.host.hover(-1, [NaN, NaN, NaN]);
+      }
+      this.lastHoverOwner = null;
       // Miss (or every hit was ineligible) — the runtime owns turning this
       // into hover-out events itself, we just have to actually report -1
       // rather than doing nothing (see host.ts's hover() doc comment).
@@ -112,7 +140,7 @@ export class Picker {
     const hits = this.strategy.raycast(raycaster, root);
     const hit = this.firstEligibleHit(hits, "selectable");
     if (hit) {
-      this.host.select(hit.nodeIndex, hit.point, rayOrigin);
+      hit.owner.host.select(hit.nodeIndex, hit.point, rayOrigin);
     }
     // No "select(-1)" on a selection miss: nothing in the plan or the
     // interpreter's event/onSelect semantics calls for one (unlike hover,

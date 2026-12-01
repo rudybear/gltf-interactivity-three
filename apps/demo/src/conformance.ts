@@ -29,6 +29,8 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import type { Value } from "@gltfi/runtime";
 import {
+  buildGlbV2,
+  parseGlb,
   registerInteractivity,
   ThreeInteractivityHost,
   engineLikeFromHost,
@@ -111,15 +113,37 @@ function toProtocolEngine(engine: ReturnType<typeof engineLikeFromHost>): Protoc
 // Shared by runTest/runInteractionTest/perfFlocking: fresh GLTFLoader (no
 // shared cache across calls) -> registerInteractivity -> parse -> real
 // ThreeInteractivityHost over the real parsed scene/tables.
+// The glTF 2.1 pointer conformance assets (gltf21/absent_array_length) list
+// scene root nodes that do not exist (`scenes[0].nodes: [0..4]` with a single
+// node). The interpreter never touches the scene graph, but three's
+// GLTFLoader dereferences them. Drop dangling scene-root indices so the stock
+// loader can build a scene; the interpreter still receives the repaired JSON,
+// whose graph/pointer semantics are unchanged. A no-op for every other asset.
+function dropDanglingSceneRoots(glbBuffer: ArrayBuffer): ArrayBuffer {
+  const { json, bin } = parseGlb(glbBuffer);
+  const count = Array.isArray(json.nodes) ? json.nodes.length : 0;
+  let changed = false;
+  for (const scene of Array.isArray(json.scenes) ? json.scenes : []) {
+    if (Array.isArray(scene.nodes) && scene.nodes.some((n: number) => n >= count)) {
+      scene.nodes = scene.nodes.filter((n: number) => n < count);
+      changed = true;
+    }
+  }
+  return changed ? buildGlbV2(json, bin ?? undefined) : glbBuffer;
+}
+
 async function buildHostFromGlbBuffer(glbBuffer: ArrayBuffer): Promise<{ host: ThreeInteractivityHost; gltf: ParsedGltf }> {
   const loader = new GLTFLoader();
-  registerInteractivity(loader);
-  const gltf = await parseGltf(loader, glbBuffer);
+  // The glTF 2.1 conformance assets carry bare `files`/`externalAssets`
+  // entries (pointer tests only) that the structural 2.1 validator rejects.
+  registerInteractivity(loader, { validateGltf21: false, externalAssets: false });
+  const repaired = dropDanglingSceneRoots(glbBuffer);
+  const gltf = await parseGltf(loader, repaired);
   const host = new ThreeInteractivityHost({
     gltf: gltf.parser.json,
     parser: gltf.parser,
     scene: gltf.scene,
-    glbBuffer
+    glbBuffer: repaired
   });
   return { host, gltf };
 }
@@ -472,6 +496,17 @@ export async function sweepUnhandledPointers(): Promise<ModelSweepEntry[]> {
         continue;
       }
       const glbBuffer = await response.arrayBuffer();
+      if (model.group === "gltf21") {
+        // glTF 2.1 fixtures have no graph: just prove the 2.1 front door
+        // (GLBv3, quantization, WebP, external assets, ...) loads them.
+        const loader = new GLTFLoader();
+        registerInteractivity(loader);
+        const g = await loader.parseAsync(glbBuffer, new URL(".", new URL(model.file, location.href)).href);
+        let objects = 0;
+        g.scene.traverse(() => (objects += 1));
+        results.push({ id: model.id, ok: objects > 1, message: `glTF 2.1 fixture loaded (${objects} objects)`, unhandledPointers: [] });
+        continue;
+      }
       const { host } = await buildHostFromGlbBuffer(glbBuffer);
       host.start();
       const STEP = 1 / 60;

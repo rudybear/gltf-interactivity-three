@@ -96,6 +96,12 @@ function cameraProjection(camera: THREE.Camera): CameraProjection | null {
 }
 
 function resolveBinary(options: ThreeInteractivityHostOptions): Uint8Array | undefined {
+  // glTF 2.1: the BIN that matches the semantic JSON's merged buffer layout
+  // (a GLBv3 input was converted; the caller's raw glbBuffer would not parse).
+  const prepared = getGltf21Info(options.parser)?.prepared ?? getGltf21Info(options.gltf)?.prepared;
+  if (prepared?.bin) {
+    return prepared.bin;
+  }
   const body = options.parser?.extensions?.["KHR_binary_glTF"]?.body;
   if (body) {
     return body instanceof Uint8Array ? body : new Uint8Array(body);
@@ -201,6 +207,12 @@ export class ThreeInteractivityHost {
       instance: inst
     });
     this.nested.push(host);
+  }
+
+  // Pick owners (tables + host) of every nested instance, for Picker's 4th
+  // constructor argument: `new Picker(tables, host, strategy, () => host.nestedPickOwners())`.
+  nestedPickOwners(): Array<{ tables: IndexTables; host: ThreeInteractivityHost }> {
+    return this.allHosts().slice(1).map((h) => ({ tables: h.getTables(), host: h }));
   }
 
   // The engine instances this host drives: itself plus every nested one,

@@ -11,6 +11,10 @@ export type ModelDef = {
   id: string;
   label: string;
   file: string;
+  // "showcase" (default): the interactivity corpus models. "gltf21": the
+  // engine-agnostic glTF 2.1 fixtures (public/gltf21, copied from
+  // tests/fixtures/gltf-2.1), which exercise the adapter's 2.1 front door.
+  group?: "showcase" | "gltf21";
 };
 
 export const MODELS: ModelDef[] = [
@@ -38,6 +42,21 @@ export const MODELS: ModelDef[] = [
   // after that repo's `pnpm release` produces a new dist/r4.glb.
   { id: "r4-racer", label: "R4 Racer (game)", file: "/models/R4Racer.glb" }
 ];
+
+// glTF 2.1 (draft) fixtures. None carries a KHR_interactivity graph: they
+// demonstrate loading (GLBv3, quantization, WebP), core `visible` /
+// `emissiveStrength` (+ the animated `visible` channel), shapes/bounding
+// volumes (toggle "Bounding volumes") and external assets (Appendix C).
+export const GLTF21_MODELS: ModelDef[] = [
+  { id: "g21-visible", label: "visible (+ animated Blinker)", file: "/gltf21/visible.gltf", group: "gltf21" },
+  { id: "g21-emissive-strength", label: "emissiveStrength", file: "/gltf21/emissive-strength.gltf", group: "gltf21" },
+  { id: "g21-glbv3-multichunk", label: "GLBv3 multi-chunk", file: "/gltf21/glbv3-multichunk.glb", group: "gltf21" },
+  { id: "g21-external-assets-a", label: "External assets (Appendix C, asset A)", file: "/gltf21/external-assets/asset-a.gltf", group: "gltf21" },
+  { id: "g21-shapes-bounding-volumes", label: "Shapes + bounding volumes", file: "/gltf21/shapes-bounding-volumes.gltf", group: "gltf21" },
+  { id: "g21-quantized", label: "Quantized attributes", file: "/gltf21/quantized.gltf", group: "gltf21" },
+  { id: "g21-webp", label: "WebP texture", file: "/gltf21/webp.gltf", group: "gltf21" }
+];
+MODELS.push(...GLTF21_MODELS);
 
 export const DEFAULT_MODEL_ID = "TrafficLight";
 

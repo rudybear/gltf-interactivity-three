@@ -41,6 +41,10 @@ renderer.setAnimationLoop(() => {
 
 Use `Picker` / `RaycasterPickStrategy` to forward pointer hover/select to `host.hover()` / `host.select()`.
 
+## glTF 2.1 (draft)
+
+`registerInteractivity(loader)` also makes the stock `GLTFLoader` read glTF 2.1 assets (GLBv3 containers, core `node.visible` and `material.emissiveStrength`, WebP/quantized attributes without their 2.0 extension, `files` / `externalAssets` composition). The interpreter still sees the original 2.1 JSON, so `/nodes/{}/visible`, `/materials/{}/emissiveStrength`, bounding-volume and shape pointers work. Use `prepareGltf21()` directly to feed a loader you do not control. Nested external assets with a `KHR_interactivity` graph run as their own engine instances (`host.nested`) on a shared `EventBus`. See the repo's INTEGRATION-NOTES.md for the design decisions.
+
 ## Validation errors
 
 `@gltfi/runtime` 0.2.x validates the extension at load time. An invalid graph makes the `ThreeInteractivityHost` constructor throw `InteractivityValidationError`:

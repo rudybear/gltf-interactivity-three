@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.2.0
+
+glTF 2.1 (draft, spec pin 895b1e2) support. Requires `@gltfi/runtime` `^0.3.0`.
+
+- `prepareGltf21(input, { baseUrl })` / `parseGltf21(loader, input)`: front door for three's `GLTFLoader`. GLBv3 (merged into a GLBv2, or buffer URIs for >= 4 GiB), `minVersion >= 2.1` `visible` / `emissiveStrength` / WebP / quantization are down-leveled to glTF 2.0 + extensions with every array index preserved; invalid 2.1 input (`validateGltf21` errors, unknown chunk encodings) rejects with `Gltf21Error`.
+- `registerInteractivity(loader)` now installs that front door automatically (patches `loader.parse`; plain 2.0 input passes through untouched). New options: `gltf21`, `validateGltf21`, `externalAssets`.
+- The interpreter and pointer router see the ORIGINAL 2.1 JSON: `ThreeInteractivityHost` resolves it from the loaded parser (`getGltf21Info`, `semanticJsonOf`), and uses the BIN matching the merged GLBv3 layout.
+- Pointer router: `/nodes/{}/visible` (effective visibility = core && KHR_node_visibility; initial values of both are applied at load), `/materials/{}/emissiveStrength`, `/nodes/{}/boundingVolume/{translation,rotation,scale}`, `/shapes/{}/<type>/<param>`.
+- `visible` animation channels play through a stock `AnimationMixer` (tracks are appended to `result.animations`).
+- Bounding volumes / shapes on `Object3D.userData.boundingVolume` and `IndexTables.shapes`; optional wireframe `createBoundingVolumeHelpers(tables)`.
+- External assets (`files`, `externalAssets`, `node.externalAsset`): nested assets are loaded per instance (aliases, data URLs, bufferView-embedded, cycle detection), attached under the referencing node, and nested `KHR_interactivity` graphs run as their own `ThreeInteractivityHost` (`host.nested`) on a shared `EventBus` (`host.bus`). `Picker` takes a 4th argument for nested pick owners (`host.nestedPickOwners()`).
+- Breaking-ish: `buildIndexTables(parser, scene)` tolerates an undefined scene and takes an optional 3rd `semanticJson`; initial `KHR_node_visibility.visible=false` is now applied to `Object3D.visible` at load; `ThreeInteractivityHost` may be built for an asset with no graph of its own when nested assets have one.
+
 ## 0.1.0
 
 First npm release.

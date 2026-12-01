@@ -17,6 +17,7 @@
     "demo:build": "pnpm --filter @gltfi/demo run build",
     "demo:smoke": "node scripts/demo-smoke.mjs",
     "conformance": "node tests/conformance/run.mjs",
+    "conformance:gltf21": "node tests/conformance/run.mjs --gltf21",
     "perf:flocking": "node scripts/perf-flocking.mjs",
     "pointer:sweep": "node scripts/pointer-sweep.mjs"
   },

@@ -56,6 +56,18 @@ report and verdict (recommendation: **ship as-is**).
   gesture-driven tests via a programmatic interaction-injection driver (see
   [Conformance](#conformance) below).
 
+## glTF 2.1 (draft) support
+
+`@gltfi/three-adapter` 0.2.0 loads glTF 2.1 assets through the stock three.js `GLTFLoader` (r180+) and drives the 2.1 Object Model from `KHR_interactivity` graphs. `registerInteractivity(loader)` is all it takes; `prepareGltf21()` is the standalone entry point.
+
+- **Loading**: GLBv3 (u64 sizes, chunk encodings, `buffer.chunk`, multiple JSON/BIN chunks), core `node.visible`, `material.emissiveStrength`, WebP and quantized attributes (gated on `asset.minVersion >= 2.1`) are down-leveled with array indices preserved. Invalid 2.1 files (bad chunk encodings, `externalAsset` + `mesh`, ...) reject.
+- **Pointers**: `/nodes/{}/visible` (AND with `KHR_node_visibility`), `/materials/{}/emissiveStrength`, `/nodes/{}/boundingVolume/*`, `/shapes/{}/<type>/<param>`; `visible` animation channels play in a normal `AnimationMixer`.
+- **Bounding volumes / shapes**: on `Object3D.userData.boundingVolume`; `createBoundingVolumeHelpers(tables)` draws wireframes (demo toggle "Bounding volumes").
+- **External assets**: instantiated per referencing node (aliases, data URLs, bufferView-embedded files, cycle detection); nested `KHR_interactivity` graphs run as separate engines on a shared `EventBus`.
+- **Demo**: the "glTF 2.1" group in the model dropdown (fixtures in `apps/demo/public/gltf21`, copied from `tests/fixtures/gltf-2.1`).
+- **Gates**: `pnpm test` (incl. every shared-manifest fixture), `pnpm conformance` (Khronos 88/88) and `pnpm conformance:gltf21` (the interpreter's glTF 2.1 suite, 7/7, through the three.js host).
+- `@gltfi/runtime` 0.3.0 is currently resolved from `vendor/gltfi-runtime-0.3.0.tgz` via a pnpm override (temporary until it is published).
+
 ## Dev quickstart
 
 `@gltfi/runtime` is consumed from npm (`^0.2.1`); no sibling checkout needed.

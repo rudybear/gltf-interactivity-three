@@ -41,6 +41,11 @@ export type ExternalAssetOptions = {
   rootUri?: string;
   // Maximum nesting depth (default 16); exceeding it reports a cycle.
   maxDepth?: number;
+  // What to do when one nested asset cannot be fetched/parsed: "warn"
+  // (default) skips that instance, records the error in
+  // Gltf21Info.externalErrors and console.warns; "throw" rejects the whole
+  // load. A cycle (spec: MUST NOT) always rejects.
+  onError?: "warn" | "throw";
 };
 
 export type ExternalAssetInstance = {
@@ -261,15 +266,18 @@ export type LoadExternalAssetsArgs = {
   selfKey: string;
 };
 
-export async function loadExternalAssets(args: LoadExternalAssetsArgs): Promise<ExternalAssetInstance[]> {
+export type LoadExternalAssetsResult = { instances: ExternalAssetInstance[]; errors: Array<{ nodeIndex: number; error: unknown }> };
+
+export async function loadExternalAssets(args: LoadExternalAssetsArgs): Promise<LoadExternalAssetsResult> {
   const { semanticJson: json, tables, options } = args;
   const nodes: any[] = Array.isArray(json?.nodes) ? json.nodes : [];
+  const errors: LoadExternalAssetsResult["errors"] = [];
   if (!nodes.some((n) => typeof n?.externalAsset === "number")) {
-    return [];
+    return { instances: [], errors };
   }
   const maxDepth = options.maxDepth ?? 16;
   if (args.depth >= maxDepth) {
-    throw new Gltf21Error(`external assets: nesting deeper than ${maxDepth} levels (probable cycle): ${args.stack.join(" -> ")}`);
+    throw new Gltf21Error(`external assets: nesting deeper than ${maxDepth} levels (probable cycle): ${args.stack.join(" -> ")}`, [], "cycle");
   }
   const fetchBytes = options.fetchBytes ?? defaultFetchBytes;
   const resolver = new FileResolver({ json, baseUrl: args.baseUrl, bin: args.prepared?.bin ?? args.bin, key: args.selfKey }, fetchBytes);
@@ -278,56 +286,64 @@ export async function loadExternalAssets(args: LoadExternalAssetsArgs): Promise<
   for (let nodeIndex = 0; nodeIndex < nodes.length; nodeIndex += 1) {
     const extIndex = nodes[nodeIndex]?.externalAsset;
     if (typeof extIndex !== "number") continue;
-    const extDef = json.externalAssets?.[extIndex];
-    const fileIndex = extDef?.file;
-    const fileDef = typeof fileIndex === "number" ? json.files?.[fileIndex] : undefined;
-    if (!extDef || !fileDef) {
-      throw new Gltf21Error(`external assets: node ${nodeIndex} references missing externalAssets[${extIndex}] / file`);
-    }
-    const object = tables.nodeByIndex[nodeIndex];
-    if (!object) continue;
+    try {
+      const extDef = json.externalAssets?.[extIndex];
+      const fileIndex = extDef?.file;
+      const fileDef = typeof fileIndex === "number" ? json.files?.[fileIndex] : undefined;
+      if (!extDef || !fileDef) {
+        throw new Gltf21Error(`external assets: node ${nodeIndex} references missing externalAssets[${extIndex}] / file`);
+      }
+      const object = tables.nodeByIndex[nodeIndex];
+      if (!object) continue;
 
-    const key = resolver.fileKey(fileIndex);
-    const stack = [...args.stack, args.selfKey];
-    if (stack.includes(key)) {
-      throw new Gltf21Error(`external assets: cycle detected: ${[...stack, key].join(" -> ")}`);
-    }
+      const key = resolver.fileKey(fileIndex);
+      const stack = [...args.stack, args.selfKey];
+      if (stack.includes(key)) {
+        throw new Gltf21Error(`external assets: cycle detected: ${[...stack, key].join(" -> ")}`, [], "cycle");
+      }
 
-    const bytes = await resolver.fileBytes(fileIndex);
-    // Not an object copy: parseGltfInput produces a fresh container per instance.
-    const raw = bytes.slice().buffer as ArrayBuffer;
-    const container = parseGltfInput(raw);
-    const nestedBase = resolver.fileBase(fileIndex);
-    const changed = await rewriteNestedJson(
-      container.json,
-      fileDef,
-      resolver,
-      json,
-      nestedBase,
-      options.inlineBuffers === true,
-      (url) => fetchBytes(url).then((b) => (b instanceof Uint8Array ? b : new Uint8Array(b)))
-    );
-    const prepared = prepareGltf21FromContainer(container, raw, { baseUrl: nestedBase }, changed);
-    contextByPrepared.set(prepared, { stack: [...stack, key], depth: args.depth + 1 });
-    const gltf = await args.loader.parseAsync(prepared.data, prepared.path);
+      const bytes = await resolver.fileBytes(fileIndex);
+      // Not an object copy: parseGltfInput produces a fresh container per instance.
+      const raw = bytes.slice().buffer as ArrayBuffer;
+      const container = parseGltfInput(raw);
+      const nestedBase = resolver.fileBase(fileIndex);
+      const changed = await rewriteNestedJson(
+        container.json,
+        fileDef,
+        resolver,
+        json,
+        nestedBase,
+        options.inlineBuffers === true,
+        (url) => fetchBytes(url).then((b) => (b instanceof Uint8Array ? b : new Uint8Array(b)))
+      );
+      const prepared = prepareGltf21FromContainer(container, raw, { baseUrl: nestedBase }, changed);
+      contextByPrepared.set(prepared, { stack: [...stack, key], depth: args.depth + 1 });
+      const gltf = await args.loader.parseAsync(prepared.data, prepared.path);
 
-    const roots: THREE.Object3D[] = gltf.scene ? [...gltf.scene.children] : [];
-    for (const root of roots) {
-      object.add(root);
+      const roots: THREE.Object3D[] = gltf.scene ? [...gltf.scene.children] : [];
+      for (const root of roots) {
+        object.add(root);
+      }
+      const info = getGltf21Info(gltf.parser) ?? getGltf21Info(gltf);
+      instances.push({
+        nodeIndex,
+        externalAssetIndex: extIndex,
+        fileIndex,
+        key,
+        object,
+        roots,
+        gltf,
+        info,
+        tables: gltf.userData?.gltfInteractivityTables,
+        children: info?.externalAssets ?? []
+      });
+    } catch (error) {
+      if (options.onError === "throw" || (error instanceof Gltf21Error && error.kind === "cycle")) {
+        throw error;
+      }
+      errors.push({ nodeIndex, error });
+      console.warn(`@gltfi/three-adapter: external asset of node ${nodeIndex} skipped: ${error instanceof Error ? error.message : String(error)}`);
     }
-    const info = getGltf21Info(gltf.parser) ?? getGltf21Info(gltf);
-    instances.push({
-      nodeIndex,
-      externalAssetIndex: extIndex,
-      fileIndex,
-      key,
-      object,
-      roots,
-      gltf,
-      info,
-      tables: gltf.userData?.gltfInteractivityTables,
-      children: info?.externalAssets ?? []
-    });
   }
-  return instances;
+  return { instances, errors };
 }
