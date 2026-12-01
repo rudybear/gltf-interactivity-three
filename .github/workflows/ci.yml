@@ -33,6 +33,9 @@ jobs:
           path: external/glTF-Test-Assets-Interactivity
           key: gltf-test-assets-interactivity-corpus-f99d9b6
 
+      # @gltfi/runtime 0.3.0 is resolved from the committed vendor/ tarball
+      # through the pnpm override in pnpm-workspace.yaml (TEMPORARY until it
+      # is published to npm; then drop the override and vendor/).
       - run: pnpm install
       - run: pnpm fetch:assets
       - run: pnpm build
@@ -72,6 +75,13 @@ jobs:
       # failure or any expected-failure (tests/conformance/expected-failures.json)
       # that unexpectedly starts passing.
       - run: pnpm conformance
+        env:
+          CHROME_PATH: ${{ steps.setup-chrome.outputs.chrome-path }}
+
+      # glTF 2.1: the interpreter's conformance/gltf21 suite (vendored in
+      # tests/conformance/gltf21), same runner and judge, through the
+      # three.js host with full 2.1 validation and external assets enabled.
+      - run: pnpm conformance:gltf21
         env:
           CHROME_PATH: ${{ steps.setup-chrome.outputs.chrome-path }}
 

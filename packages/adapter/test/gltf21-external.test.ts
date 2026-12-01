@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
-import { registerInteractivity, ThreeInteractivityHost, getGltf21Info, Gltf21Error } from "../src/index.js";
+import { registerInteractivity, ThreeInteractivityHost, Picker, getGltf21Info, Gltf21Error } from "../src/index.js";
 
 if (!(globalThis as any).ProgressEvent) {
   (globalThis as any).ProgressEvent = class ProgressEvent extends Event {
@@ -171,5 +171,64 @@ describe("external assets: per-instance nested engines on a shared EventBus", ()
     host.start();
     host.queueEvent({ type: "pointermove", x: 0, y: 0 });
     expect(host.nested.length).toBe(1);
+  });
+});
+
+describe("external assets: picking routes into the nested instance", () => {
+  const selectGraph = {
+    types: [{ signature: "float3" }],
+    declarations: [{ op: "event/onSelect" }, { op: "pointer/set" }],
+    nodes: [
+      { declaration: 0, configuration: { nodeIndex: { value: [0] } }, flows: { out: { node: 1, socket: "in" } } },
+      {
+        declaration: 1,
+        configuration: { pointer: { value: ["/nodes/0/translation"] }, type: { value: [0] } },
+        values: { value: { type: 0, value: [0, 0, 5] } }
+      }
+    ]
+  };
+  const triangle = {
+    buffers: [{ byteLength: 36, uri: "data:application/octet-stream;base64,AAAAvwAAAL8AAAAAAAAAPwAAAL8AAAAAAAAAAAAAAD8AAAAA" }],
+    bufferViews: [{ buffer: 0, byteLength: 36, target: 34962 }],
+    accessors: [{ bufferView: 0, componentType: 5126, count: 3, type: "VEC3", min: [-0.5, -0.5, 0], max: [0.5, 0.5, 0] }],
+    meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }]
+  };
+
+  it("selecting instance 1's mesh fires instance 1's graph only", async () => {
+    const child = gltfJson({
+      ...ext(selectGraph),
+      ...triangle,
+      extensionsUsed: ["KHR_interactivity", "KHR_node_selectability"],
+      nodes: [{ name: "Tri", mesh: 0, extensions: { KHR_node_selectability: { selectable: true } } }]
+    });
+    const parent = gltfJson({
+      files: [{ uri: dataUri("model/gltf+json", child), mimeType: "model/gltf+json" }],
+      externalAssets: [{ file: 0 }],
+      scenes: [{ nodes: [0] }],
+      nodes: [
+        { name: "Root", children: [1, 2], extensions: {} },
+        { name: "X1", externalAsset: 0 },
+        { name: "X2", externalAsset: 0, translation: [10, 0, 0] }
+      ]
+    });
+    const gltf = await newLoader().parseAsync(parent, "");
+    const host = new ThreeInteractivityHost({ gltf: gltf.parser.json, parser: gltf.parser, scene: gltf.scene });
+    host.start();
+    const [t1, t2] = [gltf.scene.getObjectByName("X1")!.children[0] as THREE.Mesh, gltf.scene.getObjectByName("X2")!.children[0] as THREE.Mesh];
+    (t1.material as THREE.Material).side = THREE.DoubleSide;
+    (t2.material as THREE.Material).side = THREE.DoubleSide;
+    gltf.scene.updateMatrixWorld(true);
+
+    const picker = new Picker(host.getTables(), host, undefined, () => host.nestedPickOwners());
+    const ray = new THREE.Raycaster(new THREE.Vector3(0, 0, 5), new THREE.Vector3(0, 0, -1));
+    picker.pickAndSelect(ray, gltf.scene);
+    host.tick(0.016);
+    expect(t1.position.z).toBe(5);
+    expect(t2.position.z).toBe(0);
+
+    // and the sibling: ray at x=10 hits instance 2 only (instance 1 already moved to z=5)
+    picker.pickAndSelect(new THREE.Raycaster(new THREE.Vector3(10, 0, 8), new THREE.Vector3(0, 0, -1)), gltf.scene);
+    host.tick(0.016);
+    expect(t2.position.z).toBe(5);
   });
 });
