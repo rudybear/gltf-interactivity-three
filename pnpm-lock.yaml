@@ -221,7 +221,7 @@ packages:
     os: [win32]
 
   '@gltfi/runtime@file:vendor/gltfi-runtime-0.3.0.tgz':
-    resolution: {integrity: sha512-zvrtmpf72W/0wavF9EkM/3fPUm5DzUtV1Sw+NBAbFpCSMNggVvH5y76L1ZGSVJ72fEhW4xNq3SMIH3Um3IELeg==, tarball: file:vendor/gltfi-runtime-0.3.0.tgz}
+    resolution: {integrity: sha512-R0Jz/pYVlIq3+Y/E7sQH+m/XSZUJgyC6nFmHJQjRBQ8TPx5ZpERzcovSvGC5B5Vo2IsRb5ri4k4JVDEhO82Qxg==, tarball: file:vendor/gltfi-runtime-0.3.0.tgz}
     version: 0.3.0
 
   '@jridgewell/sourcemap-codec@1.5.5':
