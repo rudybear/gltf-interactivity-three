@@ -139,21 +139,14 @@ describe("pointer-router M4: KHR_materials_* factors on MeshPhysicalMaterial", (
     expect(diagnostics.snapshot().unknownPointers).toHaveLength(0);
   });
 
-  it("KHR_materials_iridescence/anisotropy/volume/dispersion are deliberately unmapped by design (fall through to unknown-pointer diagnostics even against a MeshPhysicalMaterial that DOES support them)", () => {
+  it("iridescence/anisotropy/volume/dispersion are routed onto MeshPhysicalMaterial (see pointer-router-ext-materials.test.ts)", () => {
     const mat = new THREE.MeshPhysicalMaterial();
     const { tables, diagnostics } = materialTables(0, mat);
     applyPointer(tables, "/materials/0/extensions/KHR_materials_iridescence/iridescenceFactor", 0.5, diagnostics);
     applyPointer(tables, "/materials/0/extensions/KHR_materials_anisotropy/anisotropyStrength", 0.5, diagnostics);
-    applyPointer(tables, "/materials/0/extensions/KHR_materials_volume/thicknessFactor", 0.5, diagnostics);
-    applyPointer(tables, "/materials/0/extensions/KHR_materials_dispersion/dispersion", 0.5, diagnostics);
-    const families = diagnostics.snapshot().unknownPointers.map((e) => e.family);
-    expect(families).toContain("/materials/*/extensions/KHR_materials_iridescence/iridescenceFactor");
-    expect(families).toContain("/materials/*/extensions/KHR_materials_anisotropy/anisotropyStrength");
-    expect(families).toContain("/materials/*/extensions/KHR_materials_volume/thicknessFactor");
-    expect(families).toContain("/materials/*/extensions/KHR_materials_dispersion/dispersion");
-    // And three.js's own material state is provably untouched by the miss.
-    expect(mat.iridescence).toBe(0);
-    expect(mat.anisotropy).toBe(0);
+    expect(diagnostics.snapshot().unknownPointers).toHaveLength(0);
+    expect(mat.iridescence).toBe(0.5);
+    expect(mat.anisotropy).toBe(0.5);
   });
 });
 

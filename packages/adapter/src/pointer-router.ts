@@ -119,6 +119,21 @@ function setColorProp(material: THREE.Material, prop: string, value: PointerValu
   color.setRGB(r, g, b, THREE.LinearSRGBColorSpace);
 }
 
+// iridescenceThicknessRange is a [min, max] array on the material; the glTF
+// pointers address each end separately. Assigns a fresh array so clones
+// sharing a source array never alias.
+function setThicknessRangeEnd(material: THREE.Material, end: 0 | 1, value: PointerValue, diagnostics: DiagnosticsRecorder, pointer: string): void {
+  const range = (material as unknown as { iridescenceThicknessRange?: number[] }).iridescenceThicknessRange;
+  if (!range) {
+    diagnostics.recordNote(`pointer-router: material lacks 'iridescenceThicknessRange' (pointer ${pointer})`);
+    return;
+  }
+  const [num = 0] = toNumberArray(value);
+  const next = [range[0] ?? 100, range[1] ?? 400];
+  next[end] = num;
+  (material as unknown as { iridescenceThicknessRange: number[] }).iridescenceThicknessRange = next;
+}
+
 function lightOrNote(tables: IndexTables, lightIndex: number, diagnostics: DiagnosticsRecorder, pointer: string): THREE.Light | undefined {
   const light = tables.lightsByIndex[lightIndex];
   if (!light) {
@@ -165,7 +180,23 @@ const TEXTURE_INFO_ROUTES: ReadonlyArray<{ pointerPrefix: string; textureInfoKey
   },
   { pointerPrefix: "extensions/KHR_materials_clearcoat/clearcoatNormalTexture", textureInfoKey: "clearcoatNormalTexture", slots: ["clearcoatNormalMap"] },
   { pointerPrefix: "extensions/KHR_materials_sheen/sheenColorTexture", textureInfoKey: "sheenColorTexture", slots: ["sheenColorMap"] },
-  { pointerPrefix: "extensions/KHR_materials_sheen/sheenRoughnessTexture", textureInfoKey: "sheenRoughnessTexture", slots: ["sheenRoughnessMap"] }
+  { pointerPrefix: "extensions/KHR_materials_sheen/sheenRoughnessTexture", textureInfoKey: "sheenRoughnessTexture", slots: ["sheenRoughnessMap"] },
+  // GLTFLoader.js slot names: specularTexture -> specularIntensityMap,
+  // specularColorTexture -> specularColorMap, transmissionTexture ->
+  // transmissionMap, thicknessTexture -> thicknessMap, iridescenceTexture ->
+  // iridescenceMap, iridescenceThicknessTexture -> iridescenceThicknessMap,
+  // anisotropyTexture -> anisotropyMap.
+  { pointerPrefix: "extensions/KHR_materials_specular/specularTexture", textureInfoKey: "specularTexture", slots: ["specularIntensityMap"] },
+  { pointerPrefix: "extensions/KHR_materials_specular/specularColorTexture", textureInfoKey: "specularColorTexture", slots: ["specularColorMap"] },
+  { pointerPrefix: "extensions/KHR_materials_transmission/transmissionTexture", textureInfoKey: "transmissionTexture", slots: ["transmissionMap"] },
+  { pointerPrefix: "extensions/KHR_materials_volume/thicknessTexture", textureInfoKey: "thicknessTexture", slots: ["thicknessMap"] },
+  { pointerPrefix: "extensions/KHR_materials_iridescence/iridescenceTexture", textureInfoKey: "iridescenceTexture", slots: ["iridescenceMap"] },
+  {
+    pointerPrefix: "extensions/KHR_materials_iridescence/iridescenceThicknessTexture",
+    textureInfoKey: "iridescenceThicknessTexture",
+    slots: ["iridescenceThicknessMap"]
+  },
+  { pointerPrefix: "extensions/KHR_materials_anisotropy/anisotropyTexture", textureInfoKey: "anisotropyTexture", slots: ["anisotropyMap"] }
 ];
 
 // Generates the offset/scale/rotation RouterRow triple for one texture info
@@ -706,6 +737,118 @@ const ROUTER_TABLE: RouterRow[] = [
     apply(tables, match, value, diagnostics) {
       forEachMaterial(tables, Number(match[1]), diagnostics, match[0], (material) => {
         setColorProp(material, "specularColor", value, diagnostics, match[0]);
+      });
+    }
+  },
+
+  // --- Remaining KHR_materials_* factors (dispersion, clearcoat normal scale,
+  // iridescence, volume, anisotropy). Property names mirror GLTFLoader.js's
+  // GLTFMaterialsDispersion/Clearcoat/Iridescence/Volume/Anisotropy
+  // extension classes. ---
+  {
+    family: "/materials/*/extensions/KHR_materials_dispersion/dispersion",
+    pattern: /^\/materials\/(\d+)\/extensions\/KHR_materials_dispersion\/dispersion$/,
+    apply(tables, match, value, diagnostics) {
+      forEachMaterial(tables, Number(match[1]), diagnostics, match[0], (material) => {
+        setNumberProp(material, "dispersion", value, diagnostics, match[0]);
+      });
+    }
+  },
+  {
+    // GLTFLoader.js: clearcoatNormalScale.set(scale, scale).
+    family: "/materials/*/extensions/KHR_materials_clearcoat/clearcoatNormalTexture/scale",
+    pattern: /^\/materials\/(\d+)\/extensions\/KHR_materials_clearcoat\/clearcoatNormalTexture\/scale$/,
+    apply(tables, match, value, diagnostics) {
+      forEachMaterial(tables, Number(match[1]), diagnostics, match[0], (material) => {
+        const scale = (material as unknown as Record<string, THREE.Vector2 | undefined>).clearcoatNormalScale;
+        if (!scale) {
+          diagnostics.recordNote(`pointer-router: material lacks 'clearcoatNormalScale' (pointer ${match[0]})`);
+          return;
+        }
+        const [s = 1] = toNumberArray(value);
+        scale.set(s, s);
+      });
+    }
+  },
+  {
+    family: "/materials/*/extensions/KHR_materials_iridescence/iridescenceFactor",
+    pattern: /^\/materials\/(\d+)\/extensions\/KHR_materials_iridescence\/iridescenceFactor$/,
+    apply(tables, match, value, diagnostics) {
+      forEachMaterial(tables, Number(match[1]), diagnostics, match[0], (material) => {
+        setNumberProp(material, "iridescence", value, diagnostics, match[0]);
+      });
+    }
+  },
+  {
+    family: "/materials/*/extensions/KHR_materials_iridescence/iridescenceIor",
+    pattern: /^\/materials\/(\d+)\/extensions\/KHR_materials_iridescence\/iridescenceIor$/,
+    apply(tables, match, value, diagnostics) {
+      forEachMaterial(tables, Number(match[1]), diagnostics, match[0], (material) => {
+        setNumberProp(material, "iridescenceIOR", value, diagnostics, match[0]);
+      });
+    }
+  },
+  {
+    family: "/materials/*/extensions/KHR_materials_iridescence/iridescenceThicknessMinimum",
+    pattern: /^\/materials\/(\d+)\/extensions\/KHR_materials_iridescence\/iridescenceThicknessMinimum$/,
+    apply(tables, match, value, diagnostics) {
+      forEachMaterial(tables, Number(match[1]), diagnostics, match[0], (material) => {
+        setThicknessRangeEnd(material, 0, value, diagnostics, match[0]);
+      });
+    }
+  },
+  {
+    family: "/materials/*/extensions/KHR_materials_iridescence/iridescenceThicknessMaximum",
+    pattern: /^\/materials\/(\d+)\/extensions\/KHR_materials_iridescence\/iridescenceThicknessMaximum$/,
+    apply(tables, match, value, diagnostics) {
+      forEachMaterial(tables, Number(match[1]), diagnostics, match[0], (material) => {
+        setThicknessRangeEnd(material, 1, value, diagnostics, match[0]);
+      });
+    }
+  },
+  {
+    family: "/materials/*/extensions/KHR_materials_volume/attenuationColor",
+    pattern: /^\/materials\/(\d+)\/extensions\/KHR_materials_volume\/attenuationColor$/,
+    apply(tables, match, value, diagnostics) {
+      forEachMaterial(tables, Number(match[1]), diagnostics, match[0], (material) => {
+        setColorProp(material, "attenuationColor", value, diagnostics, match[0]);
+      });
+    }
+  },
+  {
+    family: "/materials/*/extensions/KHR_materials_volume/attenuationDistance",
+    pattern: /^\/materials\/(\d+)\/extensions\/KHR_materials_volume\/attenuationDistance$/,
+    apply(tables, match, value, diagnostics) {
+      forEachMaterial(tables, Number(match[1]), diagnostics, match[0], (material) => {
+        setNumberProp(material, "attenuationDistance", value, diagnostics, match[0]);
+      });
+    }
+  },
+  {
+    // glTF thicknessFactor -> three.js Material.thickness.
+    family: "/materials/*/extensions/KHR_materials_volume/thicknessFactor",
+    pattern: /^\/materials\/(\d+)\/extensions\/KHR_materials_volume\/thicknessFactor$/,
+    apply(tables, match, value, diagnostics) {
+      forEachMaterial(tables, Number(match[1]), diagnostics, match[0], (material) => {
+        setNumberProp(material, "thickness", value, diagnostics, match[0]);
+      });
+    }
+  },
+  {
+    family: "/materials/*/extensions/KHR_materials_anisotropy/anisotropyStrength",
+    pattern: /^\/materials\/(\d+)\/extensions\/KHR_materials_anisotropy\/anisotropyStrength$/,
+    apply(tables, match, value, diagnostics) {
+      forEachMaterial(tables, Number(match[1]), diagnostics, match[0], (material) => {
+        setNumberProp(material, "anisotropy", value, diagnostics, match[0]);
+      });
+    }
+  },
+  {
+    family: "/materials/*/extensions/KHR_materials_anisotropy/anisotropyRotation",
+    pattern: /^\/materials\/(\d+)\/extensions\/KHR_materials_anisotropy\/anisotropyRotation$/,
+    apply(tables, match, value, diagnostics) {
+      forEachMaterial(tables, Number(match[1]), diagnostics, match[0], (material) => {
+        setNumberProp(material, "anisotropyRotation", value, diagnostics, match[0]);
       });
     }
   },

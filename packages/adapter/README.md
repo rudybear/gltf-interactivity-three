@@ -41,6 +41,19 @@ renderer.setAnimationLoop(() => {
 
 Use `Picker` / `RaycasterPickStrategy` to forward pointer hover/select to `host.hover()` / `host.select()`.
 
+## Buffer sources (animation / accessor data)
+
+`animation/start` and `KHR_animation_pointer` sampling need the bytes of every glTF buffer, not only the GLB BIN chunk. `ThreeInteractivityHost` resolves them in this order: `options.buffers` (explicit, index-aligned with `gltf.buffers`) > the buffers `registerInteractivity()` preloaded through the `GLTFParser` (GLB body, `data:` URIs and external `.bin` files, resolved with the loader's path/manager; best effort, a failing buffer becomes `null`) > the GLB BIN plus `data:` URIs. Loader-free hosts with external `.bin` files use the helper:
+
+```ts
+import { loadGltfBuffers, ThreeInteractivityHost } from "@gltfi/three-adapter";
+const buffers = await loadGltfBuffers(gltfJson, {
+  glbBuffer,                                   // optional: raw .glb bytes
+  loadExternal: (uri) => fetch(new URL(uri, base)).then((r) => r.arrayBuffer())
+});
+const host = new ThreeInteractivityHost({ gltf: gltfJson, tables, buffers });
+```
+
 ## glTF 2.1 (draft)
 
 `registerInteractivity(loader)` also makes the stock `GLTFLoader` read glTF 2.1 assets (GLBv3 containers, core `node.visible` and `material.emissiveStrength`, WebP/quantized attributes without their 2.0 extension, `files` / `externalAssets` composition). The interpreter still sees the original 2.1 JSON, so `/nodes/{}/visible`, `/materials/{}/emissiveStrength`, bounding-volume and shape pointers work. Use `prepareGltf21()` directly to feed a loader you do not control. Nested external assets with a `KHR_interactivity` graph run as their own engine instances (`host.nested`) on a shared `EventBus`. See the repo's INTEGRATION-NOTES.md for the design decisions.

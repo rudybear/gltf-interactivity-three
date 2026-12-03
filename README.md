@@ -56,6 +56,19 @@ report and verdict (recommendation: **ship as-is**).
   gesture-driven tests via a programmatic interaction-injection driver (see
   [Conformance](#conformance) below).
 
+## Buffer sources (animation / accessor data)
+
+`animation/start` and `KHR_animation_pointer` sampling need the bytes of every glTF buffer, not only the GLB BIN chunk. `ThreeInteractivityHost` resolves them in this order: `options.buffers` (explicit, index-aligned with `gltf.buffers`) > the buffers `registerInteractivity()` preloaded through the `GLTFParser` (GLB body, `data:` URIs and external `.bin` files, resolved with the loader's path/manager; best effort, a failing buffer becomes `null`) > the GLB BIN plus `data:` URIs. Loader-free hosts with external `.bin` files use the helper:
+
+```ts
+import { loadGltfBuffers, ThreeInteractivityHost } from "@gltfi/three-adapter";
+const buffers = await loadGltfBuffers(gltfJson, {
+  glbBuffer,                                   // optional: raw .glb bytes
+  loadExternal: (uri) => fetch(new URL(uri, base)).then((r) => r.arrayBuffer())
+});
+const host = new ThreeInteractivityHost({ gltf: gltfJson, tables, buffers });
+```
+
 ## glTF 2.1 (draft) support
 
 `@gltfi/three-adapter` 0.2.0 loads glTF 2.1 assets through the stock three.js `GLTFLoader` (r180+) and drives the 2.1 Object Model from `KHR_interactivity` graphs. `registerInteractivity(loader)` is all it takes; `prepareGltf21()` is the standalone entry point.
@@ -65,7 +78,7 @@ report and verdict (recommendation: **ship as-is**).
 - **Bounding volumes / shapes**: on `Object3D.userData.boundingVolume`; `createBoundingVolumeHelpers(tables)` draws wireframes (demo toggle "Bounding volumes").
 - **External assets**: instantiated per referencing node (aliases, data URLs, bufferView-embedded files, cycle detection); nested `KHR_interactivity` graphs run as separate engines on a shared `EventBus`.
 - **Demo**: the "glTF 2.1" group in the model dropdown (fixtures in `apps/demo/public/gltf21`, copied from `tests/fixtures/gltf-2.1`).
-- **Gates**: `pnpm test` (incl. every shared-manifest fixture), `pnpm conformance` (Khronos 88/88) and `pnpm conformance:gltf21` (the interpreter's glTF 2.1 suite, 7/7, through the three.js host).
+- **Gates**: `pnpm test` (incl. every shared-manifest fixture), `pnpm conformance` (Khronos 88/88) and `pnpm conformance:gltf21` (the interpreter's glTF 2.1 suite, 13/13, through the three.js host).
 - `@gltfi/runtime` 0.3.0 is currently resolved from `vendor/gltfi-runtime-0.3.0.tgz` via a pnpm override (temporary until it is published).
 
 ## Dev quickstart

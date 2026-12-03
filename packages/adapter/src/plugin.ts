@@ -9,6 +9,7 @@ import { buildIndexTables, IndexTables, type GLTFParserLike } from "./tables.js"
 import { Gltf21Error, prepareGltf21, registerGltf21Info, type Gltf21Info, type PreparedGltf21 } from "./gltf21.js";
 import { contextFor, loadExternalAssets, type ExternalAssetOptions } from "./external-assets.js";
 import { addVisibleAnimationTracks } from "./visible-animation.js";
+import { preloadParserBuffers, setPreloadedBuffers } from "./buffers.js";
 
 export type GLTFLoaderLike = {
   register(callback: (parser: any) => any): unknown;
@@ -138,6 +139,16 @@ export function registerInteractivity(loader: GLTFLoaderLike, options: Interacti
         // before); the rest is asynchronous.
         return (async () => {
           await addVisibleAnimationTracks(parser as any, result.animations, semantic, tables);
+          // Animation/accessor data for every buffer source (GLB body, data:
+          // URIs, external .bin): the sync host constructor can't fetch.
+          // A prepared glTF 2.1 asset carries its own merged bin instead.
+          const needsBuffers = Boolean(semantic?.extensions?.KHR_interactivity) || (semantic?.animations?.length ?? 0) > 0 || (result.animations?.length ?? 0) > 0;
+          if (needsBuffers && !prepared?.bin) {
+            const loaded = await preloadParserBuffers(parser);
+            if (loaded) {
+              setPreloadedBuffers(parser, loaded);
+            }
+          }
           if (externalOptions && externalOptions.enabled !== false && prepared && !prepared.passthrough && loader.parseAsync) {
             const ctx = contextFor(prepared);
             const rootKey = ctx.stack.length === 0 ? (externalOptions.rootUri ?? "<root>") : ctx.stack[ctx.stack.length - 1];

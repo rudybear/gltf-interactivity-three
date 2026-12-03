@@ -4,8 +4,13 @@
 // exposes the small surface an app's render loop needs: start/tick/
 // consumeDirty/select/hover/queueEvent/diagnostics/dispose.
 //
-// Two BIN (binary chunk) sources are supported, preferring the one a
-// GLTFLoader-based caller already paid for:
+// Buffer bytes (animation/start, KHR_animation_pointer sampling, accessors) are
+// supplied to the runtime for EVERY glTF buffer source, in this order:
+//   `options.buffers` (explicit) > buffers the loader plugin preloaded through
+//   the GLTFParser (GLB body, data: URIs, external .bin) > the GLB BIN plus
+//   `data:` URIs (resolveEmbeddedBuffers). A .gltf + external .bin asset
+//   without a plugin: `buffers: await loadGltfBuffers(gltf, { loadExternal })`.
+// The runtime's own `bin` argument (GLB BIN) is still passed, from:
 //   1. `parser.extensions["KHR_binary_glTF"].body` — set by GLTFLoader
 //      itself whenever it parsed a real .glb (see three@0.185.0's
 //      GLTFBinaryExtension in examples/jsm/loaders/GLTFLoader.js; the key
@@ -15,7 +20,7 @@
 //   2. Failing that, `glbBuffer` run through this package's own glb.ts
 //      walker — for callers that only have the raw ArrayBuffer + JSON (no
 //      GLTFLoader parser at all), e.g. scripts/smoke-host.mjs.
-import { EventBus, InteractivityRuntime, resolveGraph, type InteractivityEvent } from "@gltfi/runtime";
+import { EventBus, InteractivityRuntime, resolveEmbeddedBuffers, resolveGraph, type InteractivityEvent } from "@gltfi/runtime";
 import { getGltf21Info, semanticJsonOf } from "./gltf21.js";
 import type { ExternalAssetInstance } from "./external-assets.js";
 // ActiveCameraProjection is not re-exported by the runtime; derive it.
@@ -24,6 +29,7 @@ import * as THREE from "three";
 import { ThreeSceneAdapter } from "./adapter.js";
 import { DiagnosticsRecorder } from "./diagnostics.js";
 import { parseGlb } from "./glb.js";
+import { getPreloadedBuffers } from "./buffers.js";
 import { buildIndexTables, IndexTables, type GLTFParserLike } from "./tables.js";
 
 export type ThreeInteractivityHostParser = GLTFParserLike & {
@@ -44,13 +50,16 @@ export type ThreeInteractivityHostOptions = {
   // (e.g. plugin.ts's onTables hook cached it) or that have none at all and
   // just want the interpreter wired up without a scene graph (smoke tests).
   tables?: IndexTables;
-  // Fallback BIN source when there's no `parser` (or its GLB body is
-  // absent, e.g. a .gltf + .bin pair) — run through glb.ts. Only consulted
-  // when a raw GLB ArrayBuffer is actually available; a .gltf+.bin pair
-  // should instead pass the already-fetched BIN bytes... which this option
-  // does NOT cover (no such asset exists in this repo's must-have corpus;
-  // documented as a known gap, not a must-have family).
+  // Fallback GLB BIN source when there's no `parser` (or its GLB body is
+  // absent) — run through glb.ts. For .gltf assets with external .bin files
+  // use `buffers` (see loadGltfBuffers).
   glbBuffer?: ArrayBuffer | Uint8Array;
+  // Explicit bytes of every glTF buffer, index-aligned with gltf.buffers
+  // (null = unavailable). Overrides the default resolution: buffers the
+  // loader plugin preloaded for `parser`, else the GLB BIN + `data:` URIs.
+  // Use loadGltfBuffers() to produce this for loader-free hosts with
+  // external .bin files.
+  buffers?: Array<Uint8Array | ArrayBuffer | null | undefined>;
   // When provided, tick() feeds camera.position/quaternion into the
   // runtime's activeCamera pointers BEFORE advancing time each frame (see
   // this file's tick() doc comment — the reference viewer never wires this
@@ -157,6 +166,11 @@ export class ThreeInteractivityHost {
     this.instance = options.instance;
 
     const bin = resolveBinary(options);
+    const prepared21 = info?.prepared;
+    const buffers: Array<Uint8Array | ArrayBuffer | null | undefined> =
+      options.buffers ??
+      (prepared21?.bin ? undefined : getPreloadedBuffers(options.parser)) ??
+      resolveEmbeddedBuffers(gltf, bin);
     // resolveGraph honors KHR_interactivity.graph (default graph selection)
     // and, unless validate === false, throws InteractivityValidationError.
     const validate = options.validate;
@@ -172,7 +186,7 @@ export class ThreeInteractivityHost {
     this.tables = resolveTables({ ...options, gltf });
     this.camera = options.camera;
     if (graph) {
-      this.runtime = new InteractivityRuntime(graph, gltf, bin, validate === undefined ? undefined : { validate });
+      this.runtime = new InteractivityRuntime(graph, gltf, bin, validate === undefined ? { buffers } : { validate, buffers });
       this.runtime.bindAdapter(new ThreeSceneAdapter(this.tables, this.diagnosticsRecorder));
     }
 

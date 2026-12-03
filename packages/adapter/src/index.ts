@@ -1,3 +1,4 @@
+export { loadGltfBuffers, type LoadGltfBuffersOptions } from "./buffers.js";
 export { parseGlb, type ParsedGlb } from "./glb.js";
 export { DiagnosticsRecorder, type UnknownPointerEntry } from "./diagnostics.js";
 export {
