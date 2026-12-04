@@ -22,7 +22,7 @@
     "pointer:sweep": "node scripts/pointer-sweep.mjs"
   },
   "devDependencies": {
-    "@gltfi/runtime": "^0.3.0",
+    "@gltfi/runtime": "^0.3.1",
     "@types/node": "^22.10.0",
     "puppeteer-core": "^25.4.0",
     "typescript": "^5.7.2",

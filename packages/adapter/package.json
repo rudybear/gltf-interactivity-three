@@ -1,6 +1,6 @@
 {
   "name": "@gltfi/three-adapter",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "three.js host adapter for the @gltfi KHR_interactivity interpreter runtime.",
   "keywords": [
     "gltf",
@@ -51,7 +51,7 @@
     "prepack": "pnpm run clean && pnpm run build"
   },
   "dependencies": {
-    "@gltfi/runtime": "^0.3.0"
+    "@gltfi/runtime": "^0.3.1"
   },
   "peerDependencies": {
     "three": ">=0.180.0"

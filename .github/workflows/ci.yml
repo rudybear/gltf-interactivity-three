@@ -33,7 +33,7 @@ jobs:
           path: external/glTF-Test-Assets-Interactivity
           key: gltf-test-assets-interactivity-corpus-f99d9b6
 
-      # @gltfi/runtime 0.3.0 is resolved from the committed vendor/ tarball
+      # @gltfi/runtime 0.3.1 is resolved from the committed vendor/ tarball
       # through the pnpm override in pnpm-workspace.yaml (TEMPORARY until it
       # is published to npm; then drop the override and vendor/).
       - run: pnpm install

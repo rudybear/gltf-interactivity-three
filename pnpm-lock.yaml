@@ -5,15 +5,15 @@ settings:
   excludeLinksFromLockfile: false
 
 overrides:
-  '@gltfi/runtime': file:vendor/gltfi-runtime-0.3.0.tgz
+  '@gltfi/runtime': file:vendor/gltfi-runtime-0.3.1.tgz
 
 importers:
 
   .:
     devDependencies:
       '@gltfi/runtime':
-        specifier: file:vendor/gltfi-runtime-0.3.0.tgz
-        version: file:vendor/gltfi-runtime-0.3.0.tgz
+        specifier: file:vendor/gltfi-runtime-0.3.1.tgz
+        version: file:vendor/gltfi-runtime-0.3.1.tgz
       '@types/node':
         specifier: ^22.10.0
         version: 22.20.1
@@ -30,8 +30,8 @@ importers:
   apps/demo:
     dependencies:
       '@gltfi/runtime':
-        specifier: file:../../vendor/gltfi-runtime-0.3.0.tgz
-        version: file:vendor/gltfi-runtime-0.3.0.tgz
+        specifier: file:../../vendor/gltfi-runtime-0.3.1.tgz
+        version: file:vendor/gltfi-runtime-0.3.1.tgz
       '@gltfi/three-adapter':
         specifier: workspace:*
         version: link:../../packages/adapter
@@ -52,8 +52,8 @@ importers:
   packages/adapter:
     dependencies:
       '@gltfi/runtime':
-        specifier: file:../../vendor/gltfi-runtime-0.3.0.tgz
-        version: file:vendor/gltfi-runtime-0.3.0.tgz
+        specifier: file:../../vendor/gltfi-runtime-0.3.1.tgz
+        version: file:vendor/gltfi-runtime-0.3.1.tgz
     devDependencies:
       '@types/three':
         specifier: 0.185.3
@@ -220,9 +220,9 @@ packages:
     cpu: [x64]
     os: [win32]
 
-  '@gltfi/runtime@file:vendor/gltfi-runtime-0.3.0.tgz':
-    resolution: {integrity: sha512-keYVdqCzCmRZWFUXlg4VTrBuSEwihpcxn1jzWZcphAies9UjzXnUOcchsES4v0SnpV+NMNdSITalC5fYRLJACw==, tarball: file:vendor/gltfi-runtime-0.3.0.tgz}
-    version: 0.3.0
+  '@gltfi/runtime@file:vendor/gltfi-runtime-0.3.1.tgz':
+    resolution: {integrity: sha512-te6a/5FRJ4l47DnfEIpvxiDwapwG1lvdHd0vf99q7KHm7ayghYLCs4HEjQMaeQ8nDA59ZySkqYK+sTnmXXF2Zg==, tarball: file:vendor/gltfi-runtime-0.3.1.tgz}
+    version: 0.3.1
 
   '@jridgewell/sourcemap-codec@1.5.5':
     resolution: {integrity: sha512-cYQ9310grqxueWbl+WuIUIaiUaDcj7WOq5fVhEljNVgRfOUhY9fy2zTvfoqWsnebh8Sl70VScFbICvJnLKB0Og==}
@@ -1069,7 +1069,7 @@ snapshots:
   '@esbuild/win32-x64@0.21.5':
     optional: true
 
-  '@gltfi/runtime@file:vendor/gltfi-runtime-0.3.0.tgz': {}
+  '@gltfi/runtime@file:vendor/gltfi-runtime-0.3.1.tgz': {}
 
   '@jridgewell/sourcemap-codec@1.5.5': {}
 

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.1
+
+Requires `@gltfi/runtime` `^0.3.1` (spec deviations found by gltf-cts, see its changelog): flows to unknown input sockets and unsupported operations no longer activate nodes, `*.length` of an absent array is a valid 0, matrix-only nodes expose their translation (rotation / scale are undefined), pointer template parameter ids are JSON-pointer escaped and `variable/set` assigns several variables simultaneously. No adapter code changes.
+
 ## 0.2.0
 
 glTF 2.1 (draft, spec pin 895b1e2) support. Requires `@gltfi/runtime` `^0.3.0`.

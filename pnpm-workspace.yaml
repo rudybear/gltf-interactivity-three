@@ -5,11 +5,12 @@ packages:
 allowBuilds:
   esbuild: true
 
-# TEMPORARY until @gltfi/runtime 0.3.0 is published to npm: resolve it from the
+# TEMPORARY until @gltfi/runtime 0.3.1 is published to npm: resolve it from the
 # vendored tarball. Remove this override and the vendor/ directory then.
 overrides:
-  "@gltfi/runtime": "file:vendor/gltfi-runtime-0.3.0.tgz"
+  "@gltfi/runtime": "file:vendor/gltfi-runtime-0.3.1.tgz"
 
 minimumReleaseAgeExclude:
   - '@gltfi/runtime@0.2.1'
   - '@gltfi/runtime@0.3.0'
+  - '@gltfi/runtime@0.3.1'
