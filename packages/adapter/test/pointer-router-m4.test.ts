@@ -323,3 +323,69 @@ describe("pointer-router M4: KHR_lights_punctual", () => {
     expect(diagnostics.snapshot().notes.some((n) => n.includes("no Light for light index 7"))).toBe(true);
   });
 });
+
+describe("pointer-router: glTF cameras", () => {
+  const setup = (...cams: THREE.Camera[]) => {
+    const tables = new IndexTables();
+    tables.camerasByIndex[0] = cams;
+    return { tables, diagnostics: new DiagnosticsRecorder() };
+  };
+  const persp = () => new THREE.PerspectiveCamera(40, 1.5, 0.1, 100);
+  const ortho = () => new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 10);
+
+  it("perspective yfov (radians) -> fov (degrees), aspectRatio -> aspect, near/far, projection matrix updated", () => {
+    const cam = persp();
+    const { tables, diagnostics } = setup(cam);
+    const before = cam.projectionMatrix.clone();
+    applyPointer(tables, "/cameras/0/perspective/yfov", Math.PI / 2, diagnostics);
+    expect(cam.fov).toBeCloseTo(90, 9);
+    expect(cam.projectionMatrix.equals(before)).toBe(false);
+    applyPointer(tables, "/cameras/0/perspective/aspectRatio", 2, diagnostics);
+    expect(cam.aspect).toBe(2);
+    applyPointer(tables, "/cameras/0/perspective/znear", 0.5, diagnostics);
+    applyPointer(tables, "/cameras/0/perspective/zfar", 50, diagnostics);
+    expect([cam.near, cam.far]).toEqual([0.5, 50]);
+    expect(cam.projectionMatrix.elements[0]).toBeCloseTo(1 / (Math.tan(Math.PI / 4) * 2), 9);
+    expect(diagnostics.snapshot().unknownPointers).toHaveLength(0);
+  });
+
+  it("an infinite perspective zfar becomes a finite far plane", () => {
+    const cam = persp();
+    const { tables, diagnostics } = setup(cam);
+    applyPointer(tables, "/cameras/0/perspective/zfar", Infinity, diagnostics);
+    expect(Number.isFinite(cam.far)).toBe(true);
+    expect(cam.far).toBeGreaterThan(1e5);
+  });
+
+  it("orthographic xmag/ymag set symmetric left/right and top/bottom; znear/zfar set near/far", () => {
+    const cam = ortho();
+    const { tables, diagnostics } = setup(cam);
+    applyPointer(tables, "/cameras/0/orthographic/xmag", 3, diagnostics);
+    applyPointer(tables, "/cameras/0/orthographic/ymag", 2, diagnostics);
+    applyPointer(tables, "/cameras/0/orthographic/znear", 0.2, diagnostics);
+    applyPointer(tables, "/cameras/0/orthographic/zfar", 20, diagnostics);
+    expect([cam.left, cam.right, cam.top, cam.bottom]).toEqual([-3, 3, 2, -2]);
+    expect([cam.near, cam.far]).toEqual([0.2, 20]);
+    expect(cam.projectionMatrix.elements[0]).toBeCloseTo(1 / 3, 9);
+    expect(cam.projectionMatrix.elements[5]).toBeCloseTo(1 / 2, 9);
+    expect(diagnostics.snapshot().unknownPointers).toHaveLength(0);
+  });
+
+  it("fans out across every node's clone of the camera", () => {
+    const a = persp();
+    const b = persp();
+    const { tables, diagnostics } = setup(a, b);
+    applyPointer(tables, "/cameras/0/perspective/yfov", 1, diagnostics);
+    expect(a.fov).toBeCloseTo(b.fov, 9);
+    expect(a.fov).toBeCloseTo(57.29577951308232, 6);
+  });
+
+  it("a missing camera or a type mismatch records a note and does not throw", () => {
+    const { tables, diagnostics } = setup(persp());
+    applyPointer(tables, "/cameras/3/perspective/yfov", 1, diagnostics);
+    applyPointer(tables, "/cameras/0/orthographic/xmag", 1, diagnostics);
+    const snap = diagnostics.snapshot();
+    expect(snap.unknownPointers).toHaveLength(0);
+    expect(snap.notes.length).toBe(2);
+  });
+});

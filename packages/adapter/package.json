@@ -1,6 +1,6 @@
 {
   "name": "@gltfi/three-adapter",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "description": "three.js host adapter for the @gltfi KHR_interactivity interpreter runtime.",
   "keywords": [
     "gltf",

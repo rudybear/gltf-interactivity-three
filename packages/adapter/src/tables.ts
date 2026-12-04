@@ -77,6 +77,10 @@ export class IndexTables {
   // walk below and this file's header comment on how a light Object3D relates
   // to its owning node's Object3D under GLTFLoader.
   readonly lightsByIndex: THREE.Light[] = [];
+  // glTF cameras[N]: GLTFLoader clones the camera for every node that uses it
+  // (GLTFParser._getNodeRef), so one glTF camera index fans out to a list of
+  // THREE cameras. Found by a JSON walk of node.camera, like lightsByIndex.
+  readonly camerasByIndex: THREE.Camera[][] = [];
 
   // Populated lazily by getOrCloneTextureForWrite: the FIRST KHR_texture_transform
   // write for a given (materialIndex, textureInfoKey) clones the shared texture
@@ -319,6 +323,18 @@ function findLightInNodeSubtree(nodeRoot: THREE.Object3D, nodeIndexByObject: Map
   return undefined;
 }
 
+// The THREE camera GLTFLoader attached for `nodeRoot`'s own `camera`: the node
+// object itself when the camera is the node's only attachment, else a direct
+// child that is not another glTF node's root (same rule as findLightInNodeSubtree).
+function findCameraInNodeSubtree(nodeRoot: THREE.Object3D, nodeIndexByObject: Map<THREE.Object3D, number>): THREE.Camera | undefined {
+  const isCamera = (o: THREE.Object3D) => (o as unknown as { isCamera?: boolean }).isCamera === true;
+  if (isCamera(nodeRoot)) return nodeRoot as THREE.Camera;
+  for (const child of nodeRoot.children) {
+    if (!nodeIndexByObject.has(child) && isCamera(child)) return child as THREE.Camera;
+  }
+  return undefined;
+}
+
 // Builds an IndexTables from a just-parsed GLTFLoader scene. `scene` is the
 // `result.scene` a plugin's afterRoot(result) hook receives; `parser` is the
 // hook-registration callback's own `parser` argument (see plugin.ts).
@@ -388,6 +404,13 @@ export function buildIndexTables(parser: GLTFParserLike, scene: THREE.Object3D |
     if (light) {
       tables.setLight(lightIndex, light);
     }
+  });
+  nodeDefs.forEach((nodeDef, nodeIndex) => {
+    const cameraIndex = nodeDef?.camera;
+    const nodeObject = tables.nodeByIndex[nodeIndex];
+    if (typeof cameraIndex !== "number" || !nodeObject) return;
+    const camera = findCameraInNodeSubtree(nodeObject, tables.nodeIndexByObject);
+    if (camera) (tables.camerasByIndex[cameraIndex] ??= []).push(camera);
   });
   nodeDefs.forEach((nodeDef, index) => {
     const selectable = nodeDef?.extensions?.KHR_node_selectability?.selectable;

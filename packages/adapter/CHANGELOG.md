@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.3
+
+glTF camera pointers (found by gltf-cts): `/cameras/{}/perspective/{yfov,aspectRatio,znear,zfar}` and `/cameras/{}/orthographic/{xmag,ymag,znear,zfar}` writes now reach the THREE cameras `GLTFLoader` created (`IndexTables.camerasByIndex`, one entry per node using the glTF camera, found through `node.camera`) and call `updateProjectionMatrix()`. They used to be recorded as unknown pointers. yfov radians -> `fov` degrees, aspectRatio -> `aspect`, xmag/ymag -> `left/right = -/+xmag`, `bottom/top = -/+ymag`; an infinite perspective `zfar` becomes GLTFLoader's default far plane (2e6). Reads come from the interpreter (glTF JSON), unchanged; the viewport-aspect fallback of an unauthored `aspectRatio` stays the host's job. Peer range unchanged (three 0.187.0).
+
 ## 0.2.2
 
 KHR_texture_transform pointer writes (offset / rotation / scale, every texture slot) now rebuild `texture.matrix` in glTF order (T * R * S) and set `matrixAutoUpdate = false`, matching three.js r186+ `GLTFLoader`, which stops auto-updating the matrix for rotated transforms. Previously the writes had no visible effect on such textures, and three's own T * S * R order was wrong for rotation combined with non-uniform scale. Developed against three 0.187.0; peer range unchanged.

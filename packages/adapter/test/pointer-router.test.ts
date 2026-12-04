@@ -304,18 +304,14 @@ describe("pointer-router: unknown pointers", () => {
     const diagnostics = new DiagnosticsRecorder();
     const tables = new IndexTables();
 
-    // /cameras/*/... is deliberately NOT routed (no camera table) (see
-    // pointer-router.ts's "M4 nice-to-have families begin here" comment and
-    // INTEGRATION-NOTES.md's "unmapped by design" note) — a genuine
-    // still-unhandled family, unlike metallicFactor/roughnessFactor/etc.
-    // which M4 added rows for.
-    applyPointer(tables, "/cameras/3/perspective/yfov", 0.5, diagnostics);
-    applyPointer(tables, "/cameras/9/perspective/yfov", 0.9, diagnostics);
+    // /nodes/*/extras/... is a genuine still-unhandled family (no row routes it).
+    applyPointer(tables, "/nodes/3/extras/foo", 0.5, diagnostics);
+    applyPointer(tables, "/nodes/9/extras/foo", 0.9, diagnostics);
     applyPointer(tables, "/nodes/1/mesh", 2, diagnostics);
 
     const { unknownPointers } = diagnostics.snapshot();
     const iridescence = unknownPointers.find(
-      (entry) => entry.family === "/cameras/*/perspective/yfov"
+      (entry) => entry.family === "/nodes/*/extras/foo"
     );
     expect(iridescence?.count).toBe(2); // two different material indices, one family bucket
     expect(unknownPointers.find((entry) => entry.family === "/nodes/*/mesh")).toBeTruthy();

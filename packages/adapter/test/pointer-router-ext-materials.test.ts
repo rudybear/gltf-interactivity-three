@@ -104,10 +104,10 @@ describe("ext materials: KHR_texture_transform on every slot", () => {
 describe("unsupported pointers", () => {
   it("templates three.js cannot represent are recorded as unknown pointers (not applied)", () => {
     const { tables, diagnostics } = setup(new THREE.MeshPhysicalMaterial());
-    applyPointer(tables, "/cameras/0/perspective/yfov", 0.9, diagnostics);
+    applyPointer(tables, "/nodes/0/extras/foo", 0.9, diagnostics);
     applyPointer(tables, "/materials/0/extensions/KHR_materials_volume/bogus", 1, diagnostics);
     const families = diagnostics.snapshot().unknownPointers.map((e) => e.family);
-    expect(families).toContain("/cameras/*/perspective/yfov");
+    expect(families).toContain("/nodes/*/extras/foo");
     expect(families).toContain("/materials/*/extensions/KHR_materials_volume/bogus");
   });
 

@@ -142,6 +142,60 @@ function lightOrNote(tables: IndexTables, lightIndex: number, diagnostics: Diagn
   return light;
 }
 
+// glTF cameras -> THREE cameras (tables.camerasByIndex, one per node using the
+// camera). Units: glTF yfov is radians, THREE fov degrees; orthographic xmag /
+// ymag are half-extents (left/right = -/+xmag, bottom/top = -/+ymag). An
+// infinite perspective zfar (glTF: undefined or Infinity) becomes GLTFLoader's
+// own default far plane (2e6), as THREE has no infinite projection.
+const INFINITE_ZFAR = 2e6;
+
+function forEachCamera(
+  tables: IndexTables,
+  cameraIndex: number,
+  kind: "perspective" | "orthographic",
+  diagnostics: DiagnosticsRecorder,
+  pointer: string,
+  fn: (camera: THREE.PerspectiveCamera & THREE.OrthographicCamera) => void
+): void {
+  const cameras = tables.camerasByIndex[cameraIndex];
+  if (!cameras || cameras.length === 0) {
+    diagnostics.recordNote(`pointer-router: no Camera for camera index ${cameraIndex} (pointer ${pointer})`);
+    return;
+  }
+  for (const camera of cameras) {
+    const flags = camera as unknown as { isPerspectiveCamera?: boolean; isOrthographicCamera?: boolean };
+    if (kind === "perspective" ? !flags.isPerspectiveCamera : !flags.isOrthographicCamera) {
+      diagnostics.recordNote(`pointer-router: camera ${cameraIndex} is not a ${kind} camera (pointer ${pointer})`);
+      continue;
+    }
+    fn(camera as THREE.PerspectiveCamera & THREE.OrthographicCamera);
+    (camera as THREE.PerspectiveCamera).updateProjectionMatrix();
+  }
+}
+
+function cameraRows(): RouterRow[] {
+  const rows: RouterRow[] = [];
+  const row = (kind: "perspective" | "orthographic", prop: string, set: (camera: THREE.PerspectiveCamera & THREE.OrthographicCamera, v: number) => void): void => {
+    rows.push({
+      family: `/cameras/*/${kind}/${prop}`,
+      pattern: new RegExp(`^/cameras/(\\d+)/${kind}/${prop}$`),
+      apply(tables, match, value, diagnostics) {
+        const [v = 0] = toNumberArray(value);
+        forEachCamera(tables, Number(match[1]), kind, diagnostics, match[0], (camera) => set(camera, v));
+      }
+    });
+  };
+  row("perspective", "yfov", (c, v) => { c.fov = (v * 180) / Math.PI; });
+  row("perspective", "aspectRatio", (c, v) => { c.aspect = v; });
+  row("perspective", "znear", (c, v) => { c.near = v; });
+  row("perspective", "zfar", (c, v) => { c.far = Number.isFinite(v) ? v : INFINITE_ZFAR; });
+  row("orthographic", "xmag", (c, v) => { c.left = -v; c.right = v; });
+  row("orthographic", "ymag", (c, v) => { c.top = v; c.bottom = -v; });
+  row("orthographic", "znear", (c, v) => { c.near = v; });
+  row("orthographic", "zfar", (c, v) => { c.far = v; });
+  return rows;
+}
+
 // Recomputes SpotLight.angle/.penumbra from the pair of raw glTF cone
 // angles (see tables.ts's SpotConeAngles doc comment for why both are
 // tracked independently) — mirrors GLTFLoader.js's own
@@ -961,6 +1015,9 @@ const ROUTER_TABLE: RouterRow[] = [
       applySpotConeAngles(light as unknown as { angle: number; penumbra: number }, angles);
     }
   },
+
+  // --- glTF cameras (perspective yfov/aspectRatio/znear/zfar, orthographic xmag/ymag/znear/zfar). ---
+  ...cameraRows(),
 
   // --- Remaining KHR_texture_transform slots — every texture info the
   // sibling monorepo's packages/gltf/src/index.ts's own
