@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.2
+
+KHR_texture_transform pointer writes (offset / rotation / scale, every texture slot) now rebuild `texture.matrix` in glTF order (T * R * S) and set `matrixAutoUpdate = false`, matching three.js r186+ `GLTFLoader`, which stops auto-updating the matrix for rotated transforms. Previously the writes had no visible effect on such textures, and three's own T * S * R order was wrong for rotation combined with non-uniform scale. Developed against three 0.187.0; peer range unchanged.
+
 ## 0.2.1
 
 Requires `@gltfi/runtime` `^0.3.1` (spec deviations found by gltf-cts, see its changelog): flows to unknown input sockets and unsupported operations no longer activate nodes, `*.length` of an absent array is a valid 0, matrix-only nodes expose their translation (rotation / scale are undefined), pointer template parameter ids are JSON-pointer escaped and `variable/set` assigns several variables simultaneously. No adapter code changes.

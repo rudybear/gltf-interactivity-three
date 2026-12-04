@@ -199,6 +199,23 @@ const TEXTURE_INFO_ROUTES: ReadonlyArray<{ pointerPrefix: string; textureInfoKey
   { pointerPrefix: "extensions/KHR_materials_anisotropy/anisotropyTexture", textureInfoKey: "anisotropyTexture", slots: ["anisotropyMap"] }
 ];
 
+// three.js composes texture UV transforms as T * S * R, glTF's
+// KHR_texture_transform defines T * R * S. GLTFLoader (r186+) overrides
+// `texture.matrix` with the glTF order whenever a rotation is present and
+// turns matrixAutoUpdate off. Every offset/rotation/repeat write below goes
+// through this helper so the matrix is rebuilt exactly as GLTFLoader builds
+// it (rotation stored verbatim, no negation) from the mirrored fields.
+function applyGltfTextureMatrix(texture: THREE.Texture): void {
+  const c = Math.cos(texture.rotation);
+  const s = Math.sin(texture.rotation);
+  texture.matrix.set(
+    texture.repeat.x * c, texture.repeat.y * s, texture.offset.x,
+    -texture.repeat.x * s, texture.repeat.y * c, texture.offset.y,
+    0, 0, 1
+  );
+  texture.matrixAutoUpdate = false;
+}
+
 // Generates the offset/scale/rotation RouterRow triple for one texture info
 // — same apply-bodies as the M1 baseColorTexture rows above, parameterized
 // instead of hand-repeated 9 more times. `pointerPrefix` segments are
@@ -223,6 +240,7 @@ function textureTransformRows(pointerPrefix: string, textureInfoKey: string, slo
         }
         const [x = 0, y = 0] = toNumberArray(value);
         texture.offset.set(x, y);
+        applyGltfTextureMatrix(texture);
       }
     },
     {
@@ -236,6 +254,7 @@ function textureTransformRows(pointerPrefix: string, textureInfoKey: string, slo
         }
         const [x = 1, y = 1] = toNumberArray(value);
         texture.repeat.set(x, y);
+        applyGltfTextureMatrix(texture);
       }
     },
     {
@@ -249,6 +268,7 @@ function textureTransformRows(pointerPrefix: string, textureInfoKey: string, slo
         }
         const [radians = 0] = toNumberArray(value);
         texture.rotation = radians;
+        applyGltfTextureMatrix(texture);
       }
     }
   ];
@@ -501,6 +521,7 @@ const ROUTER_TABLE: RouterRow[] = [
       }
       const [x = 0, y = 0] = toNumberArray(value);
       texture.offset.set(x, y);
+      applyGltfTextureMatrix(texture);
     }
   },
   {
@@ -514,6 +535,7 @@ const ROUTER_TABLE: RouterRow[] = [
       }
       const [x = 1, y = 1] = toNumberArray(value);
       texture.repeat.set(x, y);
+      applyGltfTextureMatrix(texture);
     }
   },
   {
@@ -538,6 +560,7 @@ const ROUTER_TABLE: RouterRow[] = [
       }
       const [radians = 0] = toNumberArray(value);
       texture.rotation = radians;
+      applyGltfTextureMatrix(texture);
     }
   },
 
